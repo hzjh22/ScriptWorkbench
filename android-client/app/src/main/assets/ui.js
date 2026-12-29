@@ -50,35 +50,61 @@ function row(name,detail,click,icon='file',tone='fileicon') {
   const btn=element('button','row'), title=element('span','desc',name),badge=element('span',tone);
   badge.append(glyph(icon));title.append(element('small','',detail));btn.append(badge,title,glyph('right'));btn.onclick=click;return btn;
 }
+let pinnedOnly=false;
 function renderList(){
   const q=$('filter').value.trim().toLowerCase();
-  const rows=model.tasks.filter(t=>t.name.toLowerCase().includes(q)).sort((a,b)=>Number(!!b.pin)-Number(!!a.pin));
+  const rows=model.tasks.filter(t=>(!pinnedOnly||t.pin)&&t.name.toLowerCase().includes(q))
+    .sort((a,b)=>Number(!!b.pin)-Number(!!a.pin));
   $('count').textContent=rows.length;
-  $('templates').hidden=!!q;
+  $('search').hidden=!$('filter').value;
+  $('favorites').setAttribute('aria-pressed',String(pinnedOnly));
+  $('templates').hidden=!!q||pinnedOnly;
+  $('live').hidden=!worker;
   $('tasks').replaceChildren(...rows.map(t=>{
     const box=element('div','task'), pin=element('button','icon pin');
     const recent=model.history.find(h=>h.id===t.id);
-    const detail=`Python · ${lines(t)} 行` + (active===t.id?' · 运行中':recent?' · '+recent.status:'');
+    const detail=`Python · ${lines(t)} 行`;
+    const entry=row(t.name,detail,()=>openTask(t));
+    entry.lastChild.remove();
+    const status=active===t.id?'运行中':recent?.status;
+    if(status){
+      const tag=element('span','result',status);
+      if(status==='失败'||status==='已超时')tag.classList.add('fail');
+      entry.querySelector('small').append(' · ',tag);
+    }
     pin.setAttribute('aria-label',(t.pin?'取消置顶 ':'置顶 ')+t.name);pin.setAttribute('aria-pressed',String(!!t.pin));pin.append(glyph('star'));
     pin.onclick=()=>{
       if(persist({tasks:model.tasks.map(item=>item.id===t.id?{...item,pin:!item.pin}:item)})){
-        renderList();$('tasks').children[rowsAfterPin(t.id)]?.querySelector('.pin').focus({preventScroll:true});
+        renderList();
+        const target=Array.from($('tasks').children).find(el=>el.dataset.key===t.id);
+        (target?.querySelector('.pin')||$('favorites')).focus({preventScroll:true});
       }
     };
+    const quick=element('button','icon quick');
+    quick.setAttribute('aria-label','无参数运行 '+t.name);
+    quick.append(glyph('play'));
+    quick.disabled=!!worker;
+    quick.onclick=()=>{
+      if(worker)return;
+      openTask(t);
+      $('args').value='';
+      $('start').click();
+    };
     box.dataset.key=t.id;
-    box.append(row(t.name,detail,()=>openTask(t)),pin);return box;
+    box.append(entry,pin,quick);return box;
   }));
-  if(!rows.length)empty('tasks','search',q?'没有匹配的任务':'新建脚本或从下方模板开始');
+  if(!rows.length)empty('tasks',q?'search':pinnedOnly?'star':'file',
+    q?'没有匹配的脚本':pinnedOnly?'还没有置顶脚本，点星标即可置顶。':'新建脚本或从下方模板开始');
 }
-function rowsAfterPin(id){return Array.from($('tasks').children).findIndex(el=>el.dataset.key===id);}
-$('search').onclick=()=>{
-  const input=$('filter');input.hidden=!input.hidden;$('search').setAttribute('aria-expanded',String(!input.hidden));
-  if(input.hidden){input.value='';renderList();}else input.focus();
-};
+$('search').onclick=()=>{$('filter').value='';$('filter').focus();renderList();};
+$('favorites').onclick=()=>{pinnedOnly=!pinnedOnly;renderList();};
+$('live').onclick=()=>{if(worker)openTask(current);};
+let listScroll=0;
 function show(next){
+  if(page==='library'&&next!=='library')listScroll=window.scrollY;
   page=next;message();document.querySelectorAll('main>section').forEach(el=>el.hidden=el.id!==page);
   const detail=page==='editor'||page==='run';
-  $('brand').hidden=detail;document.querySelector('nav').hidden=page==='editor';
+  $('brand').hidden=detail;document.querySelector('nav').hidden=detail;
   document.querySelectorAll('nav button').forEach(b=>{
     const selected=b.dataset.page===(detail?'library':page);
     b.classList.toggle('active',selected);
@@ -95,7 +121,7 @@ function show(next){
     }));
     if(!model.history.length)empty('records','history',model.remember?'运行一次脚本后，这里会显示状态和耗时。':'已关闭记录保存，可在设置中开启。');
   }
-  window.scrollTo(0,0);
+  window.scrollTo(0,page==='library'?listScroll:0);
 }
 function leave(fn) {
   if (page==='editor' && (draft.name!==$('name').value || draft.source!==$('code').value)) confirmAction('放弃未保存的修改？',fn);
@@ -103,7 +129,10 @@ function leave(fn) {
 }
 window.goBack=()=>{
   if ($('dialog').open) {$('dialog').close('no');return true;}
-  if(page==='library') return false;
+  if(page==='library') {
+    if(!$('filter').value&&!pinnedOnly)return false;
+    $('filter').value='';pinnedOnly=false;renderList();return true;
+  }
   leave(()=>show(page==='editor'?editFrom:page==='run'?originPage:'library'));return true;
 };
 function reset(){cancelAnimationFrame(frame);frame=0;$('elapsed').textContent='尚未运行';$('copy').disabled=true;$('state').dataset.phase='';buffer='';$('out').textContent='等待输出…';$('image').hidden=true;$('image').removeAttribute('src');$('progress').hidden=true;$('state').textContent='就绪';}
@@ -117,8 +146,10 @@ function openTask(t){
 let draft;
 function edit(t) {
   if(worker){message('请先停止正在运行的任务');return;}
-  editFrom=page;draft=t;$('name').value=t.name;$('code').value=t.source;updateCode();
-  $('remove').hidden=!model.tasks.some(x=>x.id===t.id);$('editHeading').textContent=$('remove').hidden?'新建任务':'编辑任务';show('editor');
+  editFrom=page;draft=t;$('name').value=t.name;$('code').value=t.source;
+  $('remove').hidden=!model.tasks.some(x=>x.id===t.id);
+  $('editHeading').textContent=$('remove').hidden?'新建脚本':'编辑脚本';
+  show('editor');code.setSelectionRange(0,0);code.scrollTop=code.scrollLeft=0;updateCode();
 }
 function argv(str){
   const args=[];let token='',quote='',has=false;
@@ -142,7 +173,8 @@ function finish(status){
   running(false);$('state').dataset.phase=status==='已完成'?'done':status==='已停止'?'':'fail';
   if(!buffer)$('out').textContent='无文本输出';
   if(model.remember)persist({history:[{id:current.id,name:current.name,status,ms:Date.now()-started,time:new Date().toLocaleString()},...model.history].slice(0,30)});
-  if(page==='history'||page==='library')show(page);
+  if(page==='history')show(page);
+  if(page==='library')renderList();
 }
 $('start').onclick=()=>{
   if(worker)return;
@@ -173,7 +205,11 @@ $('remove').onclick=()=>confirmAction('删除此任务的本地副本？',()=>{i
 $('save').onclick=()=>{
   const t={id:draft.id,pin:!!draft.pin,name:$('name').value.trim(),source:$('code').value};
   if(!t.name||!t.source.trim()||new Blob([t.source]).size>524288){message('请填写名称和源码，脚本上限 512 KB。');return;}
-  if(persist({tasks:[t,...model.tasks.filter(x=>x.id!==t.id)]})){$('filter').value='';if(editFrom!=='run')originPage=editFrom;reset();openTask(t);}
+  if(persist({tasks:[t,...model.tasks.filter(x=>x.id!==t.id)]})){
+    $('filter').value='';pinnedOnly=false;listScroll=0;
+    if(editFrom!=='run')originPage=editFrom;
+    reset();openTask(t);
+  }
 };
 $('import').onclick=()=>{if(worker)message('请先停止正在运行的任务');else $('file').click();};
 $('file').onchange=async()=>{
@@ -200,11 +236,19 @@ $('copy').onclick=async()=>{
 const code=$('code');
 function updateCode(){
   const n=code.value.split('\n').length;
-  $('size').textContent=`${n} 行`;
+  $('size').textContent=`${lines({source:code.value})} 行`;
   $('numbers').textContent=Array.from({length:Math.min(n,5000)},(_,i)=>i+1).join('\n');
-  $('numbers').hidden=n>5000;$('numbers').scrollTop=code.scrollTop;
+  $('numbers').hidden=n>5000;
+  highlightPython(code.value,$('syntax'));
+  syncScroll();
 }
-code.oninput=updateCode;code.onscroll=()=>{$('numbers').scrollTop=code.scrollTop;};
+function syncScroll(){
+  $('numbers').scrollTop=$('syntax').scrollTop=code.scrollTop;
+  $('syntax').scrollLeft=code.scrollLeft;
+}
+code.oninput=e=>{if(!e.isComposing)updateCode();};code.onscroll=syncScroll;
+code.oncompositionstart=()=>{$('syntax').hidden=true;};
+code.oncompositionend=updateCode;
 function insert(left,right=''){
   const start=code.selectionStart,end=code.selectionEnd;
   const text=code.value.slice(start,end);
@@ -212,6 +256,7 @@ function insert(left,right=''){
 }
 $('indent').onclick=()=>insert('    ');$('colon').onclick=()=>insert(':');
 $('quotes').onclick=()=>insert("'","'");$('brackets').onclick=()=>insert('(',')');
+$('square').onclick=()=>insert('[',']');
 $('sample').onclick=()=>edit(sample());
 $('textSample').onclick=()=>edit({id:crypto.randomUUID(),name:'文本统计',source:`text = """第一行
 第二行"""

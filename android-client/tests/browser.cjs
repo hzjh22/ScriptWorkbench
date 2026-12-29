@@ -22,7 +22,15 @@ const assert=require('node:assert/strict');
  assert.equal(await page.locator('#progress').evaluate(el=>el.value),100);
  await page.click('#back');await page.click('#create');await page.fill('#name','stop demo');await page.fill('#code','print("ready")');await page.click('#save');await page.click('#start');await page.click('#stop');
  assert.equal(await page.textContent('#state'),'已停止');await page.reload();assert.equal(await page.locator('.row').count(),2);
- await page.click('[data-page="history"]');assert.equal(await page.locator('#records .row').count(),2);
+  await page.click('[data-page="history"]');assert.equal(await page.locator('#records .row').count(),2);
+  await page.click('[data-page=library]');await page.locator('#tasks .row').first().click();
+  await page.fill('#args','--name old');await page.click('#back');
+  await page.locator('.quick').first().click();assert.equal(await page.inputValue('#args'),'');
+  await page.click('#back');await page.fill('#filter','no matches');await page.click('#live');
+  await page.waitForFunction(()=>document.querySelector('#state').textContent==='已完成',null,{timeout:26000});
+  assert.match(await page.textContent('#out'),/ready/);
+  await page.click('#back');assert.ok(await page.evaluate(()=>window.goBack()));
+  assert.equal(await page.inputValue('#filter'),'');
  console.log('mobile UI + CPython + persistence + stop passed');
  } finally {await browser.close()}
 })();
