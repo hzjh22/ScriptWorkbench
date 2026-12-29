@@ -1,4 +1,4 @@
-# Script Workbench · Android 0.5.0（离线测试版）
+# Script Workbench · Android 0.6.0（离线测试版）
 
 这是独立的 Android 客户端，不需要 Windows 主机。支持 Android 8+，请使用支持 WebAssembly、Web Worker、crypto.randomUUID 的新版 Android System WebView。桌面端仍保留在仓库根目录。
 
@@ -12,6 +12,20 @@
 - 运行时参数按空格切分，支持引号；不经过系统 Shell。脚本通过 `sys.argv` 或 `argparse` 使用参数。记录最多保留 30 条状态和时长，不保存输入参数、输出文本。脚本源代码明文保存在本地，请勿把密钥写进脚本。卸载会清空数据。
 - 支持 `print('@swb:{"type":"progress","value":70}')`。将 PNG 写在运行时工作目录后输出 `@swb:{"type":"image","path":"result.png"}` 可预览图片（也可用 `qrcode`，上限 1 MiB）。运行结束后临时文件丢弃。
 - 不请求联网和广泛存储权限。只支持内置 Python 标准库的可用子集；不含桌面端的系统命令、第三方依赖管理、扫描表单、Windows 路径、Telegram 网络登录或跨设备同步。不是恶意代码隔离工具，只运行可信脚本。
+
+## 离线依赖
+
+在编辑器下方展开「离线依赖」，按脚本开启需要的库并保存。内置来自 PyPI 的原版纯 Python wheel：[Segno 1.6.6](https://pypi.org/project/segno/1.6.6/)（BSD-3-Clause）和 [tabulate 0.9.0](https://pypi.org/project/tabulate/0.9.0/)（MIT）。版权声明及许可全文随 wheel 保留。运行时仅把所选且通过 SHA-256 校验的包加入当前 Python 搜索路径；这是依赖配置，不是安全隔离机制。没有开放网络或通用 pip。选择离线依赖后整库备份使用第 3 版格式，可在 0.6.0 恢复，旧备份仍可用。
+
+例如同时勾选两个包后运行：
+
+```python
+import segno
+from tabulate import tabulate
+print(tabulate([['Python', 3]], headers=['Name', 'Version']))
+segno.make_qr('Script Workbench').save('demo.png', scale=5)
+print('@swb:{"type":"image","path":"demo.png"}')
+```
 
 ## 本地模块
 
@@ -38,6 +52,7 @@ CHROME=/path/to/chromium node tests/browser.cjs
 CHROME=/path/to/chromium node tests/layout.cjs
 CHROME=/path/to/chromium node tests/documents.cjs
 CHROME=/path/to/chromium node tests/modules.cjs
+CHROME=/path/to/chromium node tests/packages.cjs
 ```
 
 输出位于 `app/build/outputs/apk/debug/app-debug.apk`。调试签名只用于测试，公开发行时请自行配置正式签名。解释器来自 [Pyodide 0.27.7](https://github.com/pyodide/pyodide/tree/0.27.7)（MPL-2.0）及 [CPython](https://docs.python.org/3/license.html)，构建只复制锁定版本的预编译运行时，未修改上游源码。

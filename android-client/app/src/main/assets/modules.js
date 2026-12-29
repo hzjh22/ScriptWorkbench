@@ -1,4 +1,17 @@
 'use strict';
+// Only fixed, bundled wheels. Backup data cannot supply a URL or package path.
+const bundledPackages=Object.freeze({
+  segno:{version:'1.6.6',label:'二维码生成',sha256:'28c7d081ed0cf935e0411293a465efd4d500704072cdb039778a2ab8736190c7'},
+  tabulate:{version:'0.9.0',label:'文本表格',sha256:'024ca478df22e9340661486f85298cff5f6dcdba14f3813e8830015b9ed1948f'}
+});
+function checkedPackages(names=[],modules=[]){
+  if(!Array.isArray(names)||names.length>Object.keys(bundledPackages).length||new Set(names).size!==names.length)throw Error('无效的依赖列表');
+  for(const name of names){
+    if(typeof name!=='string'||!Object.prototype.hasOwnProperty.call(bundledPackages,name))throw Error('不支持的依赖');
+    if(modules.some(m=>m.name===name+'.py'))throw Error(`本地模块 ${name}.py 与所选依赖同名，请先移除其中一项。`);
+  }
+  return [...names].sort();
+}
 // Shared by the editor, backup reader and the worker. Only flat module names
 // are accepted; no user supplied paths are passed to the runtime.
 function checkedModules(items=[]){

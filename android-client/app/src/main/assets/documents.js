@@ -29,34 +29,36 @@
   }
   $('exportScript').onclick=()=>{
     const base=current.name.replace(/[\\/:*?"<>|\x00-\x1f]/g,'_').slice(0,100);
-    if(current.modules?.length){
-      confirmAction('单独导出只包含主脚本。要保留本地模块，请用设置中的导出备份。仍要继续？',()=>save(base+'.py',current.source));
+    if(current.modules?.length||current.packages?.length){
+      confirmAction('单独导出只包含主脚本。要保留模块和依赖选择，请用设置中的导出备份。仍要继续？',()=>save(base+'.py',current.source));
     }else save(base+'.py',current.source);
   };
   $('backup').onclick=()=>{
     if(!model.tasks.length){notice('还没有可备份的脚本');return;}
-    const tasks=model.tasks.map(({name,source,pin,modules})=>({name,source,pin:!!pin,modules}));
-    const version=tasks.some(t=>t.modules?.length)?2:1;
+    const tasks=model.tasks.map(({name,source,pin,modules,packages})=>({name,source,pin:!!pin,modules,packages}));
+    const version=tasks.some(t=>t.packages?.length)?3:tasks.some(t=>t.modules?.length)?2:1;
     save('ScriptWorkbench-'+new Date().toISOString().slice(0,10)+'.json',JSON.stringify({format,version,tasks}));
   };
 
   function prepare(data){
-    if(data?.format!==format||![1,2].includes(data.version)||!Array.isArray(data.tasks)||!data.tasks.length)throw Error();
+    if(data?.format!==format||![1,2,3].includes(data.version)||!Array.isArray(data.tasks)||!data.tasks.length)throw Error();
     const names=new Map(), additions=[];
     let skipped=0, renamed=0;
     function index(name,source){
       if(!names.has(name))names.set(name,new Set());
       names.get(name).add(source);
     }
-    const key=(source,modules=[])=>JSON.stringify([source,modules.map(m=>[m.name,m.source]).sort(([a],[b])=>a<b?-1:a>b?1:0)]);
-    for(const task of model.tasks)index(task.name,key(task.source,task.modules));
+    const key=(source,modules=[],packages=[])=>JSON.stringify([source,modules.map(m=>[m.name,m.source]).sort(([a],[b])=>a<b?-1:a>b?1:0),packages]);
+    for(const task of model.tasks)index(task.name,key(task.source,task.modules,task.packages));
     for(const item of data.tasks){
       const {name,source,pin}=item;
       if(typeof name!=='string'||!name.trim()||name.length>255||typeof source!=='string'||
           !source.trim()||new Blob([source]).size>524288||typeof pin!=='boolean')throw Error();
       if(data.version===1&&item.modules!==undefined)throw Error();
       const modules=checkedModules(item.modules);
-      const content=key(source,modules);
+      if(data.version<3&&item.packages!==undefined)throw Error();
+      const packages=checkedPackages(item.packages,modules);
+      const content=key(source,modules,packages);
       let candidate=name, suffix=1;
       while(names.has(candidate)&&!names.get(candidate).has(content)){
         candidate=`${name.slice(0,68)} (副本 ${suffix++})`;
@@ -66,6 +68,7 @@
       index(candidate,content);
       const task={id:crypto.randomUUID(),name:candidate,source,pin};
       if(modules.length)task.modules=modules;
+      if(packages.length)task.packages=packages;
       additions.push(task);
     }
     return {additions,skipped,renamed};
@@ -83,7 +86,7 @@
       plan=prepare(JSON.parse(raw));
       const {additions,skipped,renamed}=plan;
       $('summary').textContent=`新增 ${additions.length} 个，跳过重复 ${skipped} 个。同名另存 ${renamed} 个。`;
-      $('names').replaceChildren(...additions.slice(0,50).map(t=>element('li','',t.name+(t.modules?`（${t.modules.length} 个模块）`:''))));
+      $('names').replaceChildren(...additions.slice(0,50).map(t=>element('li','',t.name+(t.modules?`（${t.modules.length} 个模块）`:'')+(t.packages?' · '+t.packages.join('、'):''))));
       if(additions.length>50)$('names').append(element('li','','仅列出前 50 个脚本'));
       $('merge').disabled=!additions.length;
       $('preview').showModal();

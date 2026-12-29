@@ -46,6 +46,11 @@
       <div class="buffer"><pre id="numbers" aria-hidden="true"></pre><div class="surface"><pre id="syntax" aria-hidden="true" hidden></pre><textarea id="code" wrap="off" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="print('你好，工作台')"></textarea></div></div>
       <div class="tools"><button id="indent" data-i="indent">缩进</button><button id="colon">:</button><button id="quotes">''</button><button id="brackets">( )</button><button id="square">[ ]</button></div>
     </div>
+    <details id="packages">
+      <summary>离线依赖 <span id="packageCount"></span><span data-i="down"></span></summary>
+      <p>只为当前脚本加载，不联网下载。</p>
+      <div id="packageList"></div>
+    </details>
     <details id="dependencies">
       <summary>本地模块 <span id="moduleCount"></span><span data-i="down"></span></summary>
       <p>添加可信的单文件 Python 模块。例如添加 helper.py 后，可在本脚本中使用 import helper。保存脚本后生效。</p>
@@ -83,7 +88,7 @@
       <p>备份包含全部脚本、模块的明文源码和置顶状态，不含运行记录。请妥善保管，卸载前先导出。</p>
     </article>
     <h2>本机环境</h2><article><strong data-i="term">Pyodide 0.27.7</strong><p>脚本在独立的临时目录中运行。可使用内置标准库，不支持联网、系统命令、交互输入或手机文件路径。</p><button id="sample" class="link" data-i="plus">添加入门示例</button></article>
-    <p class="hint" data-i="shield">记录不含参数和输出。卸载应用会清除本机脚本和记录。</p><p class="build">Script Workbench · 0.5.0 测试版</p>
+    <p class="hint" data-i="shield">记录不含参数和输出。卸载应用会清除本机脚本和记录。</p><p class="build">Script Workbench · 0.6.0 测试版</p>
   </section>
 </main>
 <nav aria-label="主导航"><button data-i="grid" data-page="library">脚本库</button><button data-i="history" data-page="history">运行记录</button><button data-i="settings" data-page="prefs">设置</button></nav>

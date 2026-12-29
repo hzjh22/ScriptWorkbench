@@ -1,6 +1,21 @@
 // Also loaded by the Node integration test. Allocate one worker per run.
 if(typeof module==='undefined')importScripts('modules.js');
 const validateModules=typeof module==='undefined'?checkedModules:require('./modules.js').checkedModules;
+async function loadWheels(py,job,modules){
+  if(job.packages===undefined)return;
+  const names=checkedPackages(job.packages,modules);
+  for(const name of names){
+    const spec=bundledPackages[name];
+    const file=`${name}-${spec.version}-py3-none-any.whl`;
+    const response=await fetch(file);
+    if(!response.ok)throw Error(`未找到离线包 ${name}`);
+    const bytes=new Uint8Array(await response.arrayBuffer());
+    const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
+    if(Array.from(digest,x=>x.toString(16).padStart(2,'0')).join('')!==spec.sha256)throw Error(`离线包校验失败：${name}`);
+    py.FS.writeFile('/tmp/'+file,bytes);
+    py.runPython(`import sys; sys.path.append('/tmp/${file}')`);
+  }
+}
 async function execute(py, job, emit) {
   py.setStdout({batched: text => emit({line: text})});
   py.setStderr({batched: text => emit({line: text, error: true})});
@@ -8,6 +23,7 @@ async function execute(py, job, emit) {
   const root = '/home/pyodide';
   py.FS.chdir(root);
   const modules=validateModules(job.modules);
+  await loadWheels(py,job,modules);
   if(modules.length)py.FS.mkdir('local_modules');
   for(const item of modules)py.FS.writeFile('local_modules/'+item.name,item.source,{encoding:'utf8'});
   py.FS.writeFile('task.py', job.source, {encoding:'utf8'});
