@@ -309,6 +309,21 @@ describe("App selftest interactions", () => {
     }));
   });
 
+  it("opens saved tasks in run mode and keeps environment management available", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByRole("button", { name: "编辑任务" });
+    expect(screen.queryByRole("button", { name: "概览" })).toBeNull();
+    expect(screen.queryByLabelText("任务名称")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "编辑任务" }));
+    expect(screen.getByText(/^运行策略 ·/).closest("details")?.open).toBe(false);
+    await user.click(screen.getByRole("button", { name: "收起配置" }));
+    expect(screen.queryByLabelText("任务名称")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "设置" }));
+    expect(screen.getByText("Python 环境")).toBeTruthy();
+    expect(screen.getByText(/^内置 Python ·/).closest("details")?.open).toBe(false);
+  });
+
   it("allows switching interpreter and editing args via modal flow", async () => {
     const user = userEvent.setup();
     render(<App />);
@@ -320,15 +335,16 @@ describe("App selftest interactions", () => {
       }),
     );
 
+    await user.click(screen.getByRole("button", {name: "编辑任务"}));
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: "解释器 System Python" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: /System Python/ })).toBeTruthy();
     });
 
-    await user.click(screen.getByRole("button", { name: "解释器 System Python" }));
-    await user.click(screen.getByRole("button", { name: "Bundled Python" }));
+    await user.click(screen.getByRole("button", { name: /System Python/ }));
+    await user.click(screen.getByRole("button", { name: /Bundled Python/ }));
 
-    await user.click(screen.getByRole("button", { name: /参数模板 --ping 42/ }));
-    const modalInput = screen.getByPlaceholderText("例如：--video-id 406871");
+    await user.click(screen.getByRole("button", { name: "编辑参数模板" }));
+    const modalInput = screen.getByPlaceholderText("例如：--format csv");
     await user.clear(modalInput);
     await user.type(modalInput, "--ping 77 --extra saved");
     await user.click(screen.getByRole("button", { name: "应用参数模板" }));
@@ -350,14 +366,14 @@ describe("App selftest interactions", () => {
     await user.click(screen.getByRole("button", {
       name: /UI Selftest Task.*Python.*selftest_python_task\.py/,
     }));
+    await user.click(screen.getByRole("button", {name: "编辑任务"}));
     await user.click(screen.getByRole("button", { name: "扫描参数" }));
 
     expect(await screen.findByText("确认运行表单")).toBeTruthy();
     expect(screen.getByText("静态源码扫描")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "使用此运行表单" }));
 
-    expect(await screen.findByText(/结构化 argv · 2 条规则/)).toBeTruthy();
-    expect(screen.getByText(/2 个表单字段/)).toBeTruthy();
+    expect(await screen.findByText(/已识别 2 个字段/)).toBeTruthy();
     expect(scanPythonScriptMock).toHaveBeenCalledWith(
       "E:/ScriptWorkbench/fixtures/selftest_python_task.py",
       "system-python",
@@ -436,6 +452,8 @@ describe("App selftest interactions", () => {
     await user.click(screen.getByRole("button", {
       name: /UI Selftest Task.*Python.*selftest_python_task\.py/,
     }));
+    await user.click(screen.getByRole("button", {name: "编辑任务"}));
+    await user.click(screen.getByText(/^运行策略 ·/));
     await user.click(screen.getByRole("button", { name: "已有运行时拒绝" }));
     await user.click(screen.getByRole("button", { name: "GBK / 中文 Windows" }));
     await user.click(screen.getByRole("button", { name: "保存任务" }));
@@ -459,6 +477,7 @@ describe("App selftest interactions", () => {
         name: /ComicBox Dynamic Task.*Python.*backup_comicbox_book\.py/,
       }),
     );
+    await user.click(screen.getByRole("button", {name: "编辑任务"}));
     await user.click(screen.getByRole("button", { name: "编辑运行表单" }));
 
     expect(await screen.findByText("确认运行表单")).toBeTruthy();
@@ -615,6 +634,7 @@ describe("App selftest interactions", () => {
       }),
     );
 
+    await user.click(screen.getByRole("button", {name: "编辑任务"}));
     await user.click(screen.getByRole("switch", { name: "收藏" }));
     await user.click(screen.getByText("设置"));
     await user.click(screen.getByRole("switch", { name: "停止运行前确认" }));
@@ -650,6 +670,7 @@ describe("App selftest interactions", () => {
     const { container } = render(<App />);
     await screen.findByText("UI Selftest Task");
 
+    await userEvent.click(screen.getByRole("button", {name: "编辑任务"}));
     expect(container.querySelector(".task-config-column"))
       .toHaveProperty("dataset.scrollRegion", "task-config");
     expect(container.querySelector(".task-run-column"))

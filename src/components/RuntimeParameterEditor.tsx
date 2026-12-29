@@ -1,3 +1,4 @@
+import { useState } from "react";
 ﻿import type {
   RuntimeParameterDefinition,
   RuntimeParameterType,
@@ -24,6 +25,13 @@ function typeLabel(type: RuntimeParameterType): string {
 }
 
 export function RuntimeParameterEditor({ parameters, onChange }: RuntimeParameterEditorProps) {
+  const [query, setQuery] = useState("");
+  const [expanded, setExpanded] = useState<string | null>(() => parameters.length === 1 ? parameters[0].name : null);
+  const search = parameters.length > 4 ? query.trim().toLowerCase() : "";
+  const visible = parameters.map((parameter, index) => ({ parameter, index })).filter(({ parameter }) =>
+    [parameter.name, parameter.label, parameter.description, parameter.group, typeLabel(parameter.type)]
+      .some((text) => text?.toLowerCase().includes(search)));
+
   function update(index: number, patch: Partial<RuntimeParameterDefinition>) {
     onChange(parameters.map((parameter, current) => (
       current === index ? { ...parameter, ...patch } : parameter
@@ -40,15 +48,21 @@ export function RuntimeParameterEditor({ parameters, onChange }: RuntimeParamete
 
   return (
     <div className="runtime-parameter-editor-list">
-      {parameters.map((parameter, index) => {
+      {parameters.length > 4 && <input className="text-input compact" type="search" aria-label="搜索参数"
+        placeholder="搜索名称、类型或说明" value={query} onChange={(event) => setQuery(event.currentTarget.value)} />}
+      {!visible.length && <p className="muted">没有匹配的参数。</p>}
+      {visible.map(({parameter, index}) => {
+        const open = expanded === parameter.name;
         const label = parameter.label || parameter.name;
         return (
           <section className="runtime-parameter-card" key={parameter.name}>
             <div className="runtime-parameter-card-title">
-              <div className="runtime-parameter-identity">
+              <button type="button" className="runtime-parameter-identity" aria-expanded={open}
+                onClick={() => setExpanded(open ? null : parameter.name)}>
+                <span aria-hidden="true">{open ? "▾" : "▸"}</span>
                 <strong>{label}</strong>
-                <small>{parameter.description || "运行时由用户填写"}</small>
-              </div>
+                <small>{parameter.name}{parameter.type !== "secret" && parameter.defaultValue ? ` · 默认：${parameter.defaultValue}` : ""}</small>
+              </button>
               <div className="parameter-toggle-row">
                 <span className="parameter-type-badge">{typeLabel(parameter.type)}</span>
                 <span className={parameter.required ? "parameter-required-badge" : "parameter-optional-badge"}>
@@ -63,11 +77,13 @@ export function RuntimeParameterEditor({ parameters, onChange }: RuntimeParamete
               </div>
             </div>
 
+            {open && <>
+            {parameter.description && <small className="muted">{parameter.description}</small>}
             <div className="runtime-parameter-quick-grid">
               <label className="field">
                 <span>表单名称</span>
                 <SafeSingleLineInput
-                  value={label}
+                  value={parameter.label}
                   ariaLabel={`${parameter.name} 表单名称`}
                   onChange={(nextLabel) => update(index, { label: nextLabel })}
                 />
@@ -84,6 +100,7 @@ export function RuntimeParameterEditor({ parameters, onChange }: RuntimeParamete
                     update(index, {
                       type,
                       defaultValue: type === "secret" ? "" : parameter.defaultValue,
+                      derivedTemplate: type === "secret" ? null : parameter.derivedTemplate,
                       min: type === "number" ? parameter.min : null,
                       max: type === "number" ? parameter.max : null,
                     });
@@ -225,6 +242,7 @@ export function RuntimeParameterEditor({ parameters, onChange }: RuntimeParamete
                 )}
               </div>
             </details>
+            </>}
           </section>
         );
       })}

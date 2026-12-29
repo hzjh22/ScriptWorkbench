@@ -455,8 +455,6 @@ fn seed_defaults(app: &AppHandle, db_path: &Path, bundled_python_dir: &Path) -> 
         }
     }
 
-    seed_default_tasks(&conn)?;
-
     Ok(())
 }
 
@@ -549,103 +547,6 @@ fn build_bundled_status(source: &str, python_path: PathBuf) -> BundledPythonStat
             "bundled Python 可用".to_string()
         },
     }
-}
-
-fn seed_default_tasks(conn: &Connection) -> anyhow::Result<()> {
-    migrate_builtin_task_templates(conn)?;
-    let task_count: i64 = conn.query_row("SELECT COUNT(*) FROM tasks", [], |row| row.get(0))?;
-    if task_count > 0 {
-        return Ok(());
-    }
-
-    let default_interpreter_id = current_default_interpreter_id(conn)?;
-    let Some(interpreter_profile_id) = default_interpreter_id else {
-        return Ok(());
-    };
-
-    let now = now_iso();
-    let candidates = vec![
-        (
-            "视频源摘要",
-            PathBuf::from(r"F:\CIL\cases\hanime1-video-406871\scripts\summarize_video_sources.py"),
-            r#"--watch-url https://hanime1.me/watch?v={{video_id}} --video-id {{video_id}}"#.to_string(),
-            vec!["video".to_string(), "analysis".to_string()],
-            "根据示例命令预置的视频摘要任务".to_string(),
-            true,
-        ),
-        (
-            "ComicBox 备份",
-            PathBuf::from(r"F:\CIL\conmic\backup_comicbox_book.py"),
-            r#"--book-url https://www.comicbox.xyz/book/{{book_id}} --output F:\CIL\conmic\comicbox_{{book_id}}_backup --delay 0 --workers 12 --quiet-pages"#.to_string(),
-            vec!["backup".to_string(), "comic".to_string()],
-            "根据示例命令预置的漫画备份任务".to_string(),
-            true,
-        ),
-        (
-            "共模脚本",
-            PathBuf::from(r"F:\pycharm\python project\PythonProject4\unzipped\共模.py"),
-            String::new(),
-            vec!["solver".to_string()],
-            "根据示例命令预置的解题脚本".to_string(),
-            false,
-        ),
-    ];
-
-    for (name, script_path, args_template, tags, notes, favorite) in candidates {
-        if !script_path.exists() {
-            continue;
-        }
-        let task_id = Uuid::new_v4().to_string();
-        let working_directory = script_path
-            .parent()
-            .map(|path| path.to_string_lossy().into_owned())
-            .unwrap_or_default();
-
-        conn.execute(
-            "
-            INSERT INTO tasks (id, kind, name, working_directory, env_vars_json, tags_json, notes, favorite, created_at, updated_at)
-            VALUES (?1, 'python_task', ?2, ?3, '[]', ?4, ?5, ?6, ?7, ?8)
-            ",
-            params![
-                task_id.clone(),
-                name,
-                working_directory,
-                serialize_json(&tags)?,
-                notes,
-                bool_to_int(favorite),
-                now,
-                now
-            ],
-        )?;
-        conn.execute(
-            "
-            INSERT INTO python_task_configs (task_id, interpreter_profile_id, script_path, args_template)
-            VALUES (?1, ?2, ?3, ?4)
-            ",
-            params![
-                task_id,
-                interpreter_profile_id,
-                script_path.to_string_lossy().into_owned(),
-                args_template
-            ],
-        )?;
-    }
-
-    Ok(())
-}
-
-fn migrate_builtin_task_templates(conn: &Connection) -> anyhow::Result<()> {
-    conn.execute(
-        "UPDATE python_task_configs SET args_template = '--watch-url https://hanime1.me/watch?v={{video_id}} --video-id {{video_id}}' WHERE args_template IN ('--video-id 406871', '--video-id {{video_id}}')",
-        [],
-    )?;
-    conn.execute(
-        r#"UPDATE python_task_configs
-           SET args_template = '--book-url https://www.comicbox.xyz/book/{{book_id}} --output F:\CIL\conmic\comicbox_{{book_id}}_backup --delay 0 --workers 12 --quiet-pages'
-           WHERE args_template = '--book-url https://www.comicbox.xyz/book/4741 --output F:\CIL\conmic\comicbox_4741_backup --delay 0 --workers 12 --quiet-pages'"#,
-        [],
-    )?;
-    Ok(())
 }
 
 fn detect_python_on_path() -> Option<PathBuf> {

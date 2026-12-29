@@ -37,7 +37,7 @@ export function ScriptScanPreviewModal({
   const advancedCount = enabledParameters.filter((parameter) => parameter.advanced).length;
 
   return (
-    <div className="modal-backdrop scan-preview-backdrop" onClick={onCancel}>
+    <div className="modal-backdrop scan-preview-backdrop" onClick={busy ? undefined : onCancel}>
       <div className="modal-card scan-preview-modal" onClick={(event) => event.stopPropagation()}>
         <div className="panel-header scan-preview-header">
           <div>
@@ -58,16 +58,11 @@ export function ScriptScanPreviewModal({
 
         {preview.description && <p className="scan-description">{preview.description}</p>}
 
-        <div className="scan-summary-grid">
-          <div><span>识别参数</span><strong>{enabledCount}</strong></div>
-          <div><span>常用参数</span><strong>{commonCount}</strong></div>
-          <div><span>高级设置</span><strong>{advancedCount}</strong></div>
-          <div><span>自动联动</span><strong>{preview.relationshipCandidates.length}</strong></div>
-        </div>
+        <p className="scan-counts">已选 {enabledCount} / {preview.parameters.length} · 常用 {commonCount} · 高级 {advancedCount}</p>
 
         {preview.relationshipCandidates.length > 0 && (
-          <section className="scan-preview-section">
-            <h4>自动联动</h4>
+          <details className="scan-preview-section scan-technical-details">
+            <summary>自动联动 · 已启用 {preview.relationshipCandidates.filter((item) => item.enabled).length} / {preview.relationshipCandidates.length}</summary>
             <p className="muted">选中的联动会直接体现在最终运行表单中。</p>
             <div className="relationship-list">
               {preview.relationshipCandidates.map((candidate, index) => (
@@ -91,14 +86,14 @@ export function ScriptScanPreviewModal({
                 </label>
               ))}
             </div>
-          </section>
+          </details>
         )}
 
         <section className="scan-preview-section scan-parameter-section">
           <div className="section-heading-row">
             <div>
               <h4>运行表单字段</h4>
-              <p className="muted">默认只显示业务字段；派生、分组等配置收在每项的“高级规则”中。</p>
+              <p className="muted">点击名称修改字段，或直接使用识别结果。</p>
             </div>
           </div>
           <RuntimeParameterEditor
@@ -116,7 +111,7 @@ export function ScriptScanPreviewModal({
 
         {preview.diagnostics.length > 0 && (
           <details className="scan-preview-section scan-technical-details">
-            <summary>查看扫描说明</summary>
+            <summary>查看扫描说明（{preview.diagnostics.length}）</summary>
             <ul className="scan-diagnostics">
               {preview.diagnostics.map((diagnostic, index) => (
                 <li key={`${diagnostic}-${index}`}>{diagnostic}</li>

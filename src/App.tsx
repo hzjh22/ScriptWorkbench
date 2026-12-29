@@ -1,5 +1,6 @@
 ﻿import { useEffect, useMemo, useRef, useState } from "react";
-import { convertFileSrc } from "@tauri-apps/api/core";
+import { TerminalOutputView } from "./components/TerminalOutputView";
+import { RunPolicyEditor } from "./components/RunPolicyEditor";
 import { listen } from "@tauri-apps/api/event";
 import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
@@ -39,7 +40,7 @@ import {
 } from "./types";
 import "./styles.css";
 
-type ViewKey = "dashboard" | "tasks" | "runs" | "settings";
+type ViewKey = "tasks" | "runs" | "settings";
 
 type TerminalBuffer = RunOutput & {
   status: string;
@@ -56,84 +57,6 @@ const DEFAULT_SETTINGS: AppSettings = {
   confirmBeforeStop: true,
 };
 
-type QrImageInfo = {
-  primaryPath: string;
-  latestPath: string | null;
-};
-
-const QR_IMAGE_PATH_RE = /[A-Za-z]:[\\/][^\r\n'"),]+?\.png/gi;
-
-function normalizeQrPath(path: string): string {
-  return path.replace(/\//g, "\\");
-}
-
-function firstQrPath(line: string): string | null {
-  const matches = line.match(QR_IMAGE_PATH_RE);
-  return matches?.[0] ? normalizeQrPath(matches[0]) : null;
-}
-
-function extractLatestQrImage(output: string): QrImageInfo | null {
-  let primaryPath: string | null = null;
-  let latestPath: string | null = null;
-  for (const rawLine of output.split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (line.startsWith("QR image:")) {
-      primaryPath = firstQrPath(line) ?? primaryPath;
-    } else if (line.startsWith("QR latest image:")) {
-      latestPath = firstQrPath(line) ?? latestPath;
-    }
-  }
-  if (!primaryPath && !latestPath) return null;
-  return { primaryPath: primaryPath ?? latestPath!, latestPath };
-}
-
-function fileSrcForPreview(path: string): string {
-  try {
-    return convertFileSrc(path);
-  } catch {
-    return `file:///${path.replace(/\\/g, "/")}`;
-  }
-}
-
-function TerminalOutputView({
-  output,
-  emptyText,
-  stream,
-}: {
-  output: string;
-  emptyText: string;
-  stream: "stdout" | "stderr";
-}) {
-  const qrImage = stream === "stdout" ? extractLatestQrImage(output) : null;
-  return (
-    <div className={`terminal-output-wrap ${stream}`}>
-      {qrImage && (
-        <div className="qr-preview-card">
-          <div className="qr-preview-copy">
-            <strong>Telegram 登录二维码</strong>
-            <span>请用手机 Telegram：设置 → 设备 → 连接桌面设备，然后扫描下方二维码并确认登录。</span>
-            <code>{qrImage.primaryPath}</code>
-          </div>
-          <div className="qr-preview-actions">
-            <img
-              className="qr-preview-image"
-              src={fileSrcForPreview(qrImage.primaryPath)}
-              alt="Telegram 登录二维码"
-            />
-            <button
-              type="button"
-              className="secondary-button compact-button"
-              onClick={() => void openPath(qrImage.primaryPath)}
-            >
-              打开二维码图片
-            </button>
-          </div>
-        </div>
-      )}
-      <pre className={`terminal-output ${stream}`}>{output || emptyText}</pre>
-    </div>
-  );
-}
 const WORKSPACE_BACKUP_VERSION = 4;
 
 function App() {
@@ -147,6 +70,14 @@ function App() {
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [draftTask, setDraftTask] = useState<TaskRecord | null>(null);
   const [taskDirty, setTaskDirty] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const configuring = editing || Boolean(draftTask && !draftTask.id);
+  const scanGeneration = useRef(0);
+  useEffect(() => {
+    scanGeneration.current += 1;
+    setScriptScanBusy(false);
+    setScriptScanPreview(null);
+  }, [selectedTaskId, draftTask?.python?.interpreterProfileId]);
   const [commandPreview, setCommandPreview] = useState("");
   const [runtimeValues, setRuntimeValues] = useState<RuntimeValues>({});
   const [runtimeValuesLoading, setRuntimeValuesLoading] = useState(false);
@@ -216,14 +147,15 @@ function App() {
     return (
       settingsDraft.defaultInterpreterId ??
       interpreters.find((item) => item.isDefault)?.id ??
-      interpreters[0]?.id ??
+      interpreters.find((item) => item.type === "external")?.id ?? interpreters[0]?.id ??
       null
     );
   }, [interpreters, settingsDraft.defaultInterpreterId]);
   const preferredExternalInterpreter = useMemo(
     () =>
-      interpreters.find((item) => item.type === "external" && item.executablePath) ?? null,
-    [interpreters],
+      interpreters.find((item) => item.id === defaultInterpreterId && item.type === "external" && item.executablePath)
+      ?? interpreters.find((item) => item.type === "external" && item.executablePath) ?? null,
+    [interpreters, defaultInterpreterId],
   );
   const activeRunId = selectedTaskId ? activeRunByTask[selectedTaskId] ?? null : null;
   const activeTerminal = activeRunId ? terminalBuffers[activeRunId] : null;
@@ -383,6 +315,7 @@ function App() {
       setStatusMessage("该运行记录对应的任务已被删除，请在运行详情中查看日志。");
       return;
     }
+    if (run.taskId !== selectedTaskId && taskDirty && !window.confirm("当前修改未保存，仍然切换吗？")) return;
     setSelectedTaskId(run.taskId);
     setActiveRunByTask((current) => ({ ...current, [run.taskId!]: run.id }));
     setView("tasks");
@@ -423,6 +356,7 @@ function App() {
   }, []);
 
   useEffect(() => {
+    setEditing(false);
     if (!selectedTaskId) {
       return;
     }
@@ -480,9 +414,9 @@ function App() {
   }, [runtimeParameters]);
 
   useEffect(() => {
-    const selectedTask = tasks.find((task) => task.id === selectedTaskId);
-    const python = selectedTask?.python;
-    if (!python || python.argumentMode !== "structured" || !python.scriptPath || !python.interpreterProfileId) {
+    const python = draftTask?.python;
+    const savedPath = tasks.find((task) => task.id === selectedTaskId)?.python?.scriptPath;
+    if (!python || python.scriptPath !== savedPath || python.argumentMode !== "structured" || !python.scriptPath || !python.interpreterProfileId) {
       setScriptScanStatus(null);
       return;
     }
@@ -499,7 +433,7 @@ function App() {
     return () => {
       active = false;
     };
-  }, [selectedTaskId, tasks]);
+  }, [selectedTaskId, draftTask?.python?.scriptPath, draftTask?.python?.argumentMode, draftTask?.python?.interpreterProfileId, draftTask?.python?.scriptHash]);
 
   useEffect(() => {
     const fallbackPreview = buildPreviewCommand(draftTask, interpreters);
@@ -716,6 +650,8 @@ function App() {
     try {
       await api.deleteTask(draftTask.id);
       flashStatus("任务已删除");
+      setDraftTask(null);
+      setTaskDirty(false);
       await refreshTasks();
     } catch (error) {
       setStatusMessage(`删除失败: ${String(error)}`);
@@ -723,12 +659,15 @@ function App() {
   }
 
   function handleNewTask(kind: TaskKind) {
+    scanGeneration.current += 1;
+    setScriptScanBusy(false);
     setSelectedTaskId(null);
     setDraftTask(createEmptyTask(kind, defaultInterpreterId));
     setTaskDirty(true);
     setView("tasks");
     setRuntimeValues({});
     setRuntimeValuesLoading(false);
+    setScriptScanStatus(null);
   }
 
   async function handleImportCommand() {
@@ -741,8 +680,11 @@ function App() {
         importedTask.runtimeParameters,
         importedTask.python?.argumentMode ?? "template",
       );
+      scanGeneration.current += 1;
+      setScriptScanBusy(false);
       setDraftTask(importedTask);
       setTaskDirty(true);
+      setScriptScanStatus(null);
       setSelectedTaskId(null);
       setImportModalOpen(false);
       flashStatus("已导入命令草稿");
@@ -819,6 +761,7 @@ function App() {
       setStatusMessage("请先选择 Python 解释器，再扫描脚本");
       return;
     }
+    const generation = ++scanGeneration.current;
     setScriptScanBusy(true);
     try {
       const preview = await api.scanPythonScript(
@@ -827,6 +770,7 @@ function App() {
         python.argsTemplate,
         allowHelp,
       );
+      if (generation !== scanGeneration.current) return;
       const lockedNames = new Set(
         (draftTask?.runtimeParameters ?? [])
           .filter((parameter) => parameter.locked)
@@ -852,18 +796,19 @@ function App() {
         });
       }
       setScriptScanPreview(preview);
-      setScriptScanStatus(null);
       flashStatus(`扫描完成：识别 ${preview.parameters.length} 个参数`);
     } catch (error) {
+      if (generation !== scanGeneration.current) return;
       setStatusMessage(`脚本扫描失败: ${String(error)}`);
     } finally {
-      setScriptScanBusy(false);
+      if (generation === scanGeneration.current) setScriptScanBusy(false);
     }
   }
 
   async function chooseScriptFile() {
     const picked = await api.pickFile(draftTask?.workingDirectory || undefined);
     if (!picked) return;
+    setScriptScanStatus(null);
     updateDraftTask((current) => ({
       ...current,
       python: current.python
@@ -1215,17 +1160,17 @@ function App() {
     }
   }
 
-  const dashboardStats = useMemo(() => {
-    const runningCount = runs.filter((run) => run.status === "running").length;
-    const failedCount = runs.filter((run) => run.status === "failed").length;
-    const favoriteCount = tasks.filter((task) => task.favorite).length;
-    return {
-      totalTasks: tasks.length,
-      runningCount,
-      failedCount,
-      favoriteCount,
-    };
-  }, [runs, tasks]);
+  const { runningCount, failedCount } = useMemo(() => ({
+    runningCount: runs.filter((run) => run.status === "running").length,
+    failedCount: runs.filter((run) => run.status === "failed").length,
+  }), [runs]);
+
+  function showRuns(status: string) {
+    setRunSearch("");
+    setRunStatusFilter(status);
+    setSelectedRunId(runs.find((run) => run.status === status)?.id ?? null);
+    setView("runs");
+  }
 
   return (
     <AppErrorBoundary>
@@ -1241,7 +1186,6 @@ function App() {
 
         <nav className="nav">
           {[
-            ["dashboard", "概览"],
             ["tasks", "任务库"],
             ["runs", "运行记录"],
             ["settings", "设置"],
@@ -1258,14 +1202,6 @@ function App() {
 
         <section className="sidebar-meta">
           <div>
-            <span>任务</span>
-            <strong>{tasks.length}</strong>
-          </div>
-          <div>
-            <span>运行中</span>
-            <strong>{dashboardStats.runningCount}</strong>
-          </div>
-          <div>
             <span>默认解释器</span>
             <strong>
               {interpreters.find((item) => item.id === defaultInterpreterId)?.name ?? "未配置"}
@@ -1278,7 +1214,6 @@ function App() {
         <header className="topbar" data-scroll-behavior="flow">
           <div>
             <h2>
-              {view === "dashboard" && "概览"}
               {view === "tasks" && "任务库"}
               {view === "runs" && "运行记录"}
               {view === "settings" && "设置"}
@@ -1332,74 +1267,16 @@ function App() {
           <section className="panel loading-panel">正在加载工作区...</section>
         ) : (
           <>
-            {view === "dashboard" && (
-              <section className="dashboard-grid">
-                <div className="panel stat-card">
-                  <span>总任务数</span>
-                  <strong>{dashboardStats.totalTasks}</strong>
-                </div>
-                <div className="panel stat-card">
-                  <span>运行中任务</span>
-                  <strong>{dashboardStats.runningCount}</strong>
-                </div>
-                <div className="panel stat-card">
-                  <span>失败记录</span>
-                  <strong>{dashboardStats.failedCount}</strong>
-                </div>
-                <div className="panel stat-card">
-                  <span>收藏任务</span>
-                  <strong>{dashboardStats.favoriteCount}</strong>
-                </div>
-                <div className="panel wide-card">
-                  <h3>最近运行</h3>
-                  <div className="table-list">
-                    {runs.slice(0, 6).map((run) => (
-                      <button
-                        key={run.id}
-                        className="table-row clickable"
-                        onClick={() => {
-                          setSelectedRunId(run.id);
-                          setView("runs");
-                        }}
-                      >
-                        <span>{run.taskName || "已删除任务"}</span>
-                        <span className={`status-pill ${run.status}`}>{run.status}</span>
-                        <span>{formatDateTime(run.startedAt)}</span>
-                      </button>
-                    ))}
-                    {runs.length === 0 && <p className="muted">还没有运行记录。</p>}
-                  </div>
-                </div>
-                <div className="panel wide-card">
-                  <h3>最近任务</h3>
-                  <div className="table-list">
-                    {tasks.slice(0, 6).map((task) => (
-                      <button
-                        key={task.id ?? task.name}
-                        className="table-row clickable"
-                        onClick={() => {
-                          setSelectedTaskId(task.id);
-                          setView("tasks");
-                        }}
-                      >
-                        <span>{task.name || "未命名任务"}</span>
-                        <span>{task.kind === "python_task" ? "Python" : "命令"}</span>
-                        <span>{task.favorite ? "收藏" : "普通"}</span>
-                      </button>
-                    ))}
-                    {tasks.length === 0 && <p className="muted">先创建一个任务。</p>}
-                  </div>
-                </div>
-              </section>
-            )}
-
             {view === "tasks" && (
               <section className="tasks-layout">
                 <div className="panel task-list-panel">
                   <div className="panel-header">
                     <div>
-                      <h3>任务列表</h3>
-                      <p className="muted">按名称、标签、类型和收藏状态筛选。</p>
+                      <h3>任务列表 · {tasks.length}</h3>
+                      <div className="task-counts">
+                        <button onClick={() => showRuns("running")}>运行中 {runningCount}</button>
+                        <button onClick={() => showRuns("failed")}>失败记录 {failedCount}</button>
+                      </div>
                     </div>
                   </div>
                   <div className="filter-grid">
@@ -1420,7 +1297,7 @@ function App() {
                     />
                     <SafeToggle
                       checked={favoritesOnly}
-                      label="仅收藏"
+                      label={`仅收藏 (${tasks.filter((task) => task.favorite).length})`}
                       onChange={setFavoritesOnly}
                     />
                   </div>
@@ -1458,14 +1335,15 @@ function App() {
                     ))}
                     {visibleTasks.length === 0 && (
                       <div className="empty-state">
-                        <p>没有匹配的任务。</p>
+                        <p>{tasks.length ? "没有匹配的任务。" : "从上方新建任务，或导入现有命令。"}</p>
                       </div>
                     )}
                   </div>
                 </div>
 
-                <div className="task-workbench-layout">
-                  <div
+                <div className={`task-workbench-layout${configuring ? "" : " run-only"}`}>
+                  {configuring && draftTask && <div
+                    key={draftTask.id ?? draftTask.kind}
                     className="task-config-column"
                     data-scroll-region="task-config"
                     role="region"
@@ -1475,43 +1353,16 @@ function App() {
                   <div className="panel task-editor-panel">
                     <div className="panel-header">
                       <div>
-                        <h3>{draftTask?.name || "任务详情"}</h3>
-                        <p className="muted">
-                          {draftTask?.kind === "python_task"
-                            ? "结构化 Python 任务"
-                            : draftTask?.kind === "command_task"
-                              ? "原始命令任务"
-                              : "新建或选择一个任务"}
-                        </p>
+                        <h3>{draftTask.id ? "任务配置" : "新建任务"}</h3>
                       </div>
                       <div className="panel-actions">
-                        <button
-                          className="ghost-button"
-                          disabled={!commandPreview}
-                          onClick={() => void handleCopyText("命令预览", commandPreview)}
-                        >
-                          复制命令
-                        </button>
-                        <button
-                          className="ghost-button"
-                          onClick={() => void handleOpenTaskWorkingDirectory()}
-                        >
-                          打开工作目录
-                        </button>
-                        {draftTask?.kind === "python_task" && (
-                          <button
-                            className="ghost-button"
-                            onClick={() => void handleRevealTaskScript()}
-                          >
-                            定位脚本
-                          </button>
-                        )}
-                        <button className="ghost-button" onClick={() => void handleDeleteTask()}>
-                          删除
-                        </button>
+                        {draftTask.id && <>
+                          <button className="ghost-button" onClick={() => setEditing(false)}>收起配置</button>
+                          <button className="ghost-button danger" onClick={() => void handleDeleteTask()}>删除</button>
+                        </>}
                         <button
                           className="secondary-button"
-                          disabled={!draftTask}
+                          disabled={isSavingTask || scriptScanBusy}
                           onClick={() => void handleSaveTask()}
                         >
                           {isSavingTask ? "保存中..." : "保存任务"}
@@ -1519,7 +1370,6 @@ function App() {
                       </div>
                     </div>
 
-                    {draftTask ? (
                       <div className="editor-grid">
                         <label className="field">
                           <span>任务名称</span>
@@ -1565,23 +1415,13 @@ function App() {
 
                         {draftTask.kind === "python_task" && draftTask.python && (
                           <>
-                            <label className="field">
-                              <span>解释器</span>
-                              <div className="inline-picker">
-                                <div className="picker-value">
-                                  {interpreters.find(
-                                    (interpreter) =>
-                                      interpreter.id === draftTask.python?.interpreterProfileId,
-                                  )?.name || "请选择解释器"}
-                                </div>
-                                <button
-                                  className="ghost-button"
-                                  onClick={() => setInterpreterPickerOpen(true)}
-                                >
-                                  选择解释器
-                                </button>
-                              </div>
-                            </label>
+                            <div className="field">
+                              <span>Python 环境</span>
+                              <button type="button" className="secondary-button" onClick={() => setInterpreterPickerOpen(true)}>
+                                {interpreters.find((item) => item.id === draftTask.python?.interpreterProfileId)?.name || "选择解释器"}
+                                {draftTask.python.interpreterProfileId === defaultInterpreterId ? "（默认）" : ""}
+                              </button>
+                            </div>
 
                             <label className="field">
                               <span>脚本路径</span>
@@ -1590,17 +1430,15 @@ function App() {
                                   value={draftTask.python.scriptPath}
                                   ariaLabel="脚本路径"
                                   placeholder="输入或选择脚本路径"
-                                  onChange={(value) =>
+                                  onChange={(value) => {
+                                    scanGeneration.current += 1;
+                                    setScriptScanBusy(false);
+                                    setScriptScanStatus(null);
                                     updateDraftTask((current) => ({
                                       ...current,
-                                      python: current.python
-                                        ? {
-                                            ...current.python,
-                                            scriptPath: value,
-                                          }
-                                        : current.python,
-                                    }))
-                                  }
+                                      python: current.python ? { ...current.python, scriptPath: value } : null,
+                                    }));
+                                  }}
                                 />
                                 <button className="ghost-button" onClick={() => void chooseScriptFile()}>
                                   选择文件
@@ -1618,10 +1456,10 @@ function App() {
 
                             {draftTask.python.argumentMode === "structured" ? (
                               <div className="field structured-mode-card">
-                                <span>参数模式</span>
+                                <span>运行表单</span>
                                 <div className="inline-picker">
                                   <div className="picker-value">
-                                    结构化 argv · {draftTask.python.argumentRules?.length ?? 0} 条规则
+                                    已识别 {runtimeParameters.length} 个字段
                                   </div>
                                   <button
                                     type="button"
@@ -1637,12 +1475,9 @@ function App() {
                                     切换模板模式
                                   </button>
                                 </div>
-                                <small className="muted">
-                                  运行时直接构造参数数组；预览与实际 argv 使用同一组规则。
-                                </small>
                               </div>
                             ) : (
-                              <label className="field">
+                              <div className="field">
                                 <span>参数模板</span>
                                 <div className="inline-picker">
                                   <pre className="command-preview compact-preview">
@@ -1655,30 +1490,9 @@ function App() {
                                 <small className="muted">
                                   动态值使用 {"{{变量名}}"}；选择脚本后可扫描为结构化控件。
                                 </small>
-                              </label>
-                            )}
-
-                            {scriptScanStatus?.status === "changed" && (
-                              <div className="alert-banner warning scan-change-banner">
-                                <div>
-                                  <strong>脚本已变化</strong>
-                                  <span>
-                                    新增 {scriptScanStatus.diff.added.length}、删除 {scriptScanStatus.diff.removed.length}、
-                                    类型变化 {scriptScanStatus.diff.typeChanged.length}、默认值变化 {scriptScanStatus.diff.defaultChanged.length}
-                                  </span>
-                                </div>
-                                <button
-                                  type="button"
-                                  className="secondary-button"
-                                  onClick={() => void startScriptScan(draftTask.python?.scriptPath ?? "", false)}
-                                >
-                                  查看差异并更新
-                                </button>
                               </div>
                             )}
-                            {scriptScanStatus?.status === "missing" && (
-                              <div className="alert-banner warning">脚本文件当前不存在，请重新选择路径。</div>
-                            )}
+
                           </>
                         )}
 
@@ -1703,27 +1517,15 @@ function App() {
                           </label>
                         )}
 
-                        <div className="field">
-                          <span>运行表单</span>
-                          <div className="inline-picker">
-                            <div className="picker-value">
-                              {runtimeParameters.length > 0
-                                ? `${runtimeParameters.length} 个表单字段`
-                                : "当前还没有运行表单字段"}
-                            </div>
-                            <button
-                              type="button"
-                              className="ghost-button"
-                              onClick={() => void openRuntimeParameterEditor()}
-                            >
-                              编辑运行表单
-                            </button>
-                          </div>
-                          <small className="muted">
-                            常用字段直接显示，较少使用的选项收在高级设置中。
-                          </small>
-                        </div>
-
+                        <button type="button" className="secondary-button" disabled={scriptScanBusy}
+                          onClick={() => void openRuntimeParameterEditor()}>
+                          编辑运行表单
+                        </button>
+                        <RunPolicyEditor policy={draftTask.reliability}
+                          onChange={(reliability) => updateDraftTask((current) => ({ ...current, reliability }))} />
+                        <details className="fold-panel">
+                          <summary>工作目录、环境变量与备注</summary>
+                          <div className="editor-grid">
                         <label className="field">
                           <span>工作目录</span>
                           <div className="path-row">
@@ -1767,92 +1569,6 @@ function App() {
                           />
                         </label>
 
-                        <div className="reliability-card">
-                          <div>
-                            <h4>运行可靠性</h4>
-                            <p className="muted">为当前任务设置超时、重试、并发和输出编码。</p>
-                          </div>
-                          <div className="reliability-grid">
-                            <label className="field">
-                              <span>超时秒数（0 表示不限时）</span>
-                              <SafeSingleLineInput
-                                value={String(draftTask.reliability.timeoutSeconds)}
-                                ariaLabel="超时秒数"
-                                onChange={(value) => updateDraftTask((current) => ({
-                                  ...current,
-                                  reliability: {
-                                    ...current.reliability,
-                                    timeoutSeconds: Math.max(0, Number.parseInt(value, 10) || 0),
-                                  },
-                                }))}
-                              />
-                            </label>
-                            <label className="field">
-                              <span>失败重试次数（0-10）</span>
-                              <SafeSingleLineInput
-                                value={String(draftTask.reliability.retryCount)}
-                                ariaLabel="失败重试次数"
-                                onChange={(value) => updateDraftTask((current) => ({
-                                  ...current,
-                                  reliability: {
-                                    ...current.reliability,
-                                    retryCount: Math.min(10, Math.max(0, Number.parseInt(value, 10) || 0)),
-                                  },
-                                }))}
-                              />
-                            </label>
-                            <label className="field">
-                              <span>重试间隔秒数</span>
-                              <SafeSingleLineInput
-                                value={String(draftTask.reliability.retryDelaySeconds)}
-                                ariaLabel="重试间隔秒数"
-                                onChange={(value) => updateDraftTask((current) => ({
-                                  ...current,
-                                  reliability: {
-                                    ...current.reliability,
-                                    retryDelaySeconds: Math.max(0, Number.parseInt(value, 10) || 0),
-                                  },
-                                }))}
-                              />
-                            </label>
-                          </div>
-                          <label className="field">
-                            <span>并发策略</span>
-                            <ChoiceField
-                              value={draftTask.reliability.concurrencyPolicy}
-                              options={[
-                                { value: "allow", label: "允许并发" },
-                                { value: "reject", label: "已有运行时拒绝" },
-                                { value: "stop_existing", label: "停止旧运行" },
-                              ]}
-                              onChange={(value) => updateDraftTask((current) => ({
-                                ...current,
-                                reliability: {
-                                  ...current.reliability,
-                                  concurrencyPolicy: value as TaskRecord["reliability"]["concurrencyPolicy"],
-                                },
-                              }))}
-                            />
-                          </label>
-                          <label className="field">
-                            <span>输出编码</span>
-                            <ChoiceField
-                              value={draftTask.reliability.outputEncoding}
-                              options={[
-                                { value: "utf8", label: "UTF-8" },
-                                { value: "gbk", label: "GBK / 中文 Windows" },
-                              ]}
-                              onChange={(value) => updateDraftTask((current) => ({
-                                ...current,
-                                reliability: {
-                                  ...current.reliability,
-                                  outputEncoding: value as TaskRecord["reliability"]["outputEncoding"],
-                                },
-                              }))}
-                            />
-                          </label>
-                        </div>
-
                         <label className="field">
                           <span>备注</span>
                           <SafeMultilineInput
@@ -1866,16 +1582,11 @@ function App() {
                             }
                           />
                         </label>
-
+                          </div>
+                        </details>
                       </div>
-                    ) : (
-                      <div className="empty-state">
-                        <p>从左侧选择任务，或者新建一个任务。</p>
-                      </div>
-                    )}
                   </div>
-
-                  </div>
+                  </div>}
 
                   <div
                     className="task-run-column"
@@ -1887,9 +1598,13 @@ function App() {
                     <div className="panel runtime-panel">
                       <div className="panel-header">
                         <div>
-                          <h3>任务运行</h3>
-                          <p className="muted">填写本次运行参数，不会修改任务配置模板。</p>
+                          <h3>{draftTask?.name ? `运行 · ${draftTask.name}` : "任务运行"}</h3>
+                          {draftTask && <p className="muted">{taskDirty ? "有未保存的修改，运行时将自动保存。" : "填写本次运行参数，不会修改任务配置。"}</p>}
                         </div>
+                        <div className="panel-actions">
+                          {draftTask?.id && !configuring && (
+                            <button className="secondary-button" onClick={() => setEditing(true)}>编辑任务</button>
+                          )}
                         <button
                           className="primary-button"
                           disabled={
@@ -1904,8 +1619,31 @@ function App() {
                             ? "保存中..."
                             : "运行任务"}
                         </button>
+                        </div>
                       </div>
-
+                      {draftTask?.python && <>
+                            {scriptScanStatus?.status === "changed" && (
+                              <div className="alert-banner warning scan-change-banner">
+                                <div>
+                                  <strong>脚本已变化</strong>
+                                  <span>
+                                    新增 {scriptScanStatus.diff.added.length}、删除 {scriptScanStatus.diff.removed.length}、
+                                    类型变化 {scriptScanStatus.diff.typeChanged.length}、默认值变化 {scriptScanStatus.diff.defaultChanged.length}
+                                  </span>
+                                </div>
+                                <button
+                                  type="button"
+                                  className="secondary-button"
+                                  onClick={() => void startScriptScan(draftTask.python?.scriptPath ?? "", false)}
+                                >
+                                  查看差异并更新
+                                </button>
+                              </div>
+                            )}
+                            {scriptScanStatus?.status === "missing" && (
+                              <div className="alert-banner warning">脚本文件当前不存在，请重新选择路径。</div>
+                            )}
+                      </>}
                       {runtimeValuesLoading ? (
                         <div className="runtime-empty">正在读取上次运行参数...</div>
                       ) : runtimeParameters.length > 0 ? (
@@ -1923,8 +1661,7 @@ function App() {
                         />
                       ) : (
                         <div className="runtime-empty">
-                          当前任务没有动态参数，可直接运行。需要动态编号时，在模板中写入
-                          <code>{" {{video_id}} "}</code>或<code>{" {{book_id}} "}</code>。
+                          {draftTask ? "无需填写参数。" : "从左侧选择任务，或从上方新建任务、导入命令。"}
                         </div>
                       )}
 
@@ -1938,10 +1675,33 @@ function App() {
                       {runtimePreviewError && (
                         <div className="alert-banner warning">{runtimePreviewError}</div>
                       )}
-                      <div className="field runtime-preview-field">
-                        <span>本次运行命令</span>
+                      {draftTask && <details className="fold-panel command-tools">
+                        <summary>命令预览与文件位置</summary>
                         <pre className="command-preview">{commandPreview}</pre>
-                      </div>
+                        <div className="panel-actions">
+                        <button
+                          className="ghost-button"
+                          disabled={!commandPreview}
+                          onClick={() => void handleCopyText("命令预览", commandPreview)}
+                        >
+                          复制命令
+                        </button>
+                        <button
+                          className="ghost-button"
+                          onClick={() => void handleOpenTaskWorkingDirectory()}
+                        >
+                          打开工作目录
+                        </button>
+                        {draftTask?.kind === "python_task" && (
+                          <button
+                            className="ghost-button"
+                            onClick={() => void handleRevealTaskScript()}
+                          >
+                            定位脚本
+                          </button>
+                        )}
+                        </div>
+                      </details>}
                     </div>
 
                   <div className="panel terminal-panel">
@@ -2292,7 +2052,7 @@ function App() {
                     <ChoiceField
                       value={settingsDraft.defaultInterpreterId ?? ""}
                       options={[
-                        { value: "", label: "未设置" },
+                        { value: "", label: "自动选择" },
                         ...interpreters.map((interpreter) => ({
                           value: interpreter.id,
                           label: interpreter.name,
@@ -2340,68 +2100,12 @@ function App() {
                 <div className="panel settings-card">
                   <div className="panel-header">
                     <div>
-                      <h3>Bundled Python</h3>
-                      <p className="muted">管理应用自带的 Python 运行时，用于正式分发和开箱即跑。</p>
-                    </div>
-                    <button
-                      className="ghost-button"
-                      disabled={bundledPythonBusy}
-                      onClick={() => void refreshBundledPythonStatus()}
-                    >
-                      刷新状态
-                    </button>
-                  </div>
-                  <div className="detail-grid">
-                    <div>
-                      <span>状态</span>
-                      <strong>{bundledPythonStatus?.available ? "可用" : "未安装"}</strong>
-                    </div>
-                    <div>
-                      <span>来源</span>
-                      <strong>{bundledPythonStatus?.source ?? "none"}</strong>
-                    </div>
-                    <div>
-                      <span>版本</span>
-                      <strong>{bundledPythonStatus?.version || "未检测"}</strong>
+                      <h3>Python 环境</h3>
+                      <p className="muted">{interpreters.length ? `已配置 ${interpreters.length} 个环境。任务可以单独指定解释器。` : "请添加本机或虚拟环境中的 python.exe。"}</p>
                     </div>
                   </div>
-                  <label className="field">
-                    <span>运行时目录</span>
-                    <pre className="command-preview">
-                      {bundledPythonStatus?.rootDir || "还没有 bundled Python 目录"}
-                    </pre>
-                  </label>
-                  <p className="muted">{bundledPythonStatus?.message || "尚未初始化 bundled Python"}</p>
-                  <div className="panel-actions">
-                    <button
-                      className="secondary-button"
-                      disabled={bundledPythonBusy || !preferredExternalInterpreter}
-                      onClick={() =>
-                        void handleInstallBundledPython(
-                          preferredExternalInterpreter?.executablePath,
-                        )
-                      }
-                    >
-                      {bundledPythonBusy ? "安装中..." : "从当前系统 Python 安装"}
-                    </button>
-                    <button
-                      className="ghost-button"
-                      disabled={bundledPythonBusy}
-                      onClick={() => void handleInstallBundledPython()}
-                    >
-                      从自定义 python.exe 安装
-                    </button>
-                  </div>
-                </div>
-
-                <div className="panel settings-card">
-                  <div className="panel-header">
-                    <div>
-                      <h3>解释器管理</h3>
-                      <p className="muted">内置 Python 和外部 Python/venv 都在这里管理。</p>
-                    </div>
-                  </div>
-
+                  <details className="fold-panel" open={interpreters.length === 0}>
+                    <summary>添加本机或虚拟环境</summary>
                   <div className="inline-form">
                     <input
                       className="text-input"
@@ -2426,7 +2130,7 @@ function App() {
                       新增解释器
                     </button>
                   </div>
-
+                  </details>
                   <div className="table-list">
                     {interpreters.map((profile) => (
                       <div key={profile.id} className="table-row static-row">
@@ -2477,6 +2181,65 @@ function App() {
                       </div>
                     ))}
                   </div>
+                  <details className="fold-panel">
+                    <summary>内置 Python · {bundledPythonStatus?.available ? bundledPythonStatus.version || "可用" : "未安装"}</summary>
+                    <div className="editor-grid">
+                  <div className="panel-header">
+                    <div>
+                      <h3>内置 Python</h3>
+                      <p className="muted">管理应用自带的 Python 运行时，用于正式分发和开箱即跑。</p>
+                    </div>
+                    <button
+                      className="ghost-button"
+                      disabled={bundledPythonBusy}
+                      onClick={() => void refreshBundledPythonStatus()}
+                    >
+                      刷新状态
+                    </button>
+                  </div>
+                  <div className="detail-grid">
+                    <div>
+                      <span>状态</span>
+                      <strong>{bundledPythonStatus?.available ? "可用" : "未安装"}</strong>
+                    </div>
+                    <div>
+                      <span>来源</span>
+                      <strong>{bundledPythonStatus?.source ?? "none"}</strong>
+                    </div>
+                    <div>
+                      <span>版本</span>
+                      <strong>{bundledPythonStatus?.version || "未检测"}</strong>
+                    </div>
+                  </div>
+                  <label className="field">
+                    <span>运行时目录</span>
+                    <pre className="command-preview">
+                      {bundledPythonStatus?.rootDir || "还没有 bundled Python 目录"}
+                    </pre>
+                  </label>
+                  <p className="muted">{bundledPythonStatus?.message || "尚未初始化 bundled Python"}</p>
+                  <div className="panel-actions">
+                    <button
+                      className="secondary-button"
+                      disabled={bundledPythonBusy || !preferredExternalInterpreter}
+                      onClick={() =>
+                        void handleInstallBundledPython(
+                          preferredExternalInterpreter?.executablePath,
+                        )
+                      }
+                    >
+                      {bundledPythonBusy ? "安装中..." : `从 ${preferredExternalInterpreter?.name || "系统 Python"} 安装`}
+                    </button>
+                    <button
+                      className="ghost-button"
+                      disabled={bundledPythonBusy}
+                      onClick={() => void handleInstallBundledPython()}
+                    >
+                      从自定义 python.exe 安装
+                    </button>
+                  </div>
+                    </div>
+                  </details>
                 </div>
 
                 <div className="panel settings-card">
@@ -2516,7 +2279,7 @@ function App() {
             <SafeMultilineInput
               value={importText}
               minHeight={180}
-              placeholder="例如：python F:\CIL\conmic\backup_comicbox_book.py --book-url ..."
+              placeholder="例如：python C:\Scripts\report.py --format csv"
               onChange={setImportText}
             />
             {importWarnings.length > 0 && (
@@ -2547,6 +2310,7 @@ function App() {
                 <p className="muted">为当前 Python 任务指定运行时。</p>
               </div>
             </div>
+            {!interpreters.length && <p>尚无可用环境，请先前往设置添加 Python。</p>}
             <div className="choice-grid choice-grid-vertical">
               {interpreters.map((interpreter) => (
                 <button
@@ -2568,11 +2332,13 @@ function App() {
                   }}
                 >
                   {interpreter.name}
-                  {interpreter.isDefault ? "（默认）" : ""}
+                  {interpreter.id === defaultInterpreterId ? "（默认）" : ""}
+                  <small className="environment-path">{interpreter.executablePath}</small>
                 </button>
               ))}
             </div>
             <div className="panel-actions end">
+              <button className="secondary-button" onClick={() => { setInterpreterPickerOpen(false); setView("settings"); }}>管理环境</button>
               <button className="ghost-button" onClick={() => setInterpreterPickerOpen(false)}>
                 关闭
               </button>
@@ -2602,7 +2368,7 @@ function App() {
               <div>
                 <h3>编辑运行表单</h3>
                 <p className="muted">
-                  默认设置表单名称、输入方式和默认值；派生与条件规则按需展开。
+                  点击字段进行编辑。分组、联动等选项在高级规则中。
                 </p>
               </div>
               <button
@@ -2640,7 +2406,7 @@ function App() {
               rows={8}
               value={argsEditorDraft}
               onChange={(event) => setArgsEditorDraft(event.currentTarget.value)}
-              placeholder="例如：--video-id 406871"
+              placeholder="例如：--format csv"
             />
             <div className="panel-actions end">
               <button className="ghost-button" onClick={() => setArgsEditorOpen(false)}>
