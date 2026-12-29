@@ -1,4 +1,4 @@
-# Script Workbench · Android 0.6.0（离线测试版）
+# Script Workbench · Android 0.7.0（测试版）
 
 这是独立的 Android 客户端，不需要 Windows 主机。支持 Android 8+，请使用支持 WebAssembly、Web Worker、crypto.randomUUID 的新版 Android System WebView。桌面端仍保留在仓库根目录。
 
@@ -11,7 +11,22 @@
 - 每次执行都在新的 Worker 中加载离线 CPython。标准输出、报错、手动停止和超时可用。仅适合前台短任务，切到后台后系统可能挂起或回收，超时不保证精确。
 - 运行时参数按空格切分，支持引号；不经过系统 Shell。脚本通过 `sys.argv` 或 `argparse` 使用参数。记录最多保留 30 条状态和时长，不保存输入参数、输出文本。脚本源代码明文保存在本地，请勿把密钥写进脚本。卸载会清空数据。
 - 支持 `print('@swb:{"type":"progress","value":70}')`。将 PNG 写在运行时工作目录后输出 `@swb:{"type":"image","path":"result.png"}` 可预览图片（也可用 `qrcode`，上限 1 MiB）。运行结束后临时文件丢弃。
-- 不请求联网和广泛存储权限。只支持内置 Python 标准库的可用子集；不含桌面端的系统命令、第三方依赖管理、扫描表单、Windows 路径、Telegram 网络登录或跨设备同步。不是恶意代码隔离工具，只运行可信脚本。
+- 不请求广泛存储权限。仅支持部分标准库和下列离线依赖；不支持系统命令、Windows 路径、Telegram 登录或跨设备同步。不是恶意代码隔离工具，只运行可信脚本。
+
+## 单次公开数据读取
+
+0.7 起声明 Android INTERNET 权限。WebView 仍禁止外网加载。运行页的「本次数据源」默认离线，选择后点运行，必须在 Android 对话框确认。原生端只允许两个固定的 HTTPS GET 地址：[美元汇率](https://api.frankfurter.dev/v1/latest?base=USD) 和 [Nager.Date 支持的国家](https://date.nager.at/api/v3/AvailableCountries)。请求不带脚本、参数或输出，对方可见 IP。禁止重定向，响应最大 256 KiB。取消或读取失败不会启动脚本。已发出的请求可能在返回后完成，但结果会丢弃。数据源选择不随脚本或备份保存。快捷运行始终离线。
+
+选择美元汇率后可运行：
+
+```python
+import json
+with open('public_data.json', encoding='utf-8') as f:
+    data = json.load(f)
+print(data['date'], data['rates']['CNY'])
+```
+
+这是用户授权的公开数据导入，不是通用网络接口。脚本只能读取本次的临时文件，不提供任意网址、账号登录或自定义请求。
 
 ## 离线依赖
 

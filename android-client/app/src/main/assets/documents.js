@@ -15,11 +15,18 @@
     if(event.data!=='workbench-export'||port||!event.ports[0]||event.source)return;
     port=event.ports[0];
     port.onmessage=({data})=>{
+      if(typeof data==='string'&&data.startsWith('feed:')){
+        receiveFeed(data.slice(5));return;
+      }
       busy(false);
       if(data==='saved')notice('文件已保存');
       else if(data!=='cancel')notice('导出失败，请检查目标目录和可用空间');
     };
   });
+  window.requestPublicFeed=key=>{
+    if(!port)throw Error('当前环境不支持读取公开数据');
+    port.postMessage('feed:'+key);
+  };
   function save(name,text){
     if(!port){notice('文件选择器不可用，请重新打开应用');return;}
     if(new Blob([text]).size>maxBytes){notice('备份超过 16 MB，请分开导出脚本');return;}

@@ -1,6 +1,7 @@
 package com.lmoon.scriptworkbench.mobile;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
@@ -19,6 +20,7 @@ public final class MainActivity extends Activity {
     private static final int SAVE = 21;
     private static final String ORIGIN = "https://" + HOST;
     private WebMessagePort exportPort;
+    private boolean readingFeed;
     private byte[] pendingWrite;
     private ValueCallback<Uri[]> picker;
     private WebView web;
@@ -48,7 +50,10 @@ public final class MainActivity extends Activity {
                 exportPort = ports[0];
                 exportPort.setWebMessageCallback(new WebMessagePort.WebMessageCallback() {
                     @Override public void onMessage(WebMessagePort port, WebMessage message) {
-                        if (port == exportPort) requestSave(message.getData());
+                        if (port != exportPort) return;
+                        String request = message.getData();
+                        if (request != null && request.startsWith("feed:")) requestFeed(port, request.substring(5));
+                        else requestSave(request);
                     }
                 });
                 view.postWebMessage(new WebMessage("workbench-export", new WebMessagePort[]{ports[1]}), Uri.parse(ORIGIN));
@@ -65,7 +70,9 @@ public final class MainActivity extends Activity {
                     try {
                         InputStream data = getAssets().open(path.substring(1));
                         return new WebResourceResponse(mime, path.endsWith(".wasm") || path.endsWith(".zip") ? null : "UTF-8",
-                            200, "OK", Collections.singletonMap("Cache-Control", "no-store"), data);
+                            200, "OK", path.equals("/runner.js") ? Collections.singletonMap("Content-Security-Policy",
+                                "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; worker-src 'none'") :
+                                Collections.singletonMap("Cache-Control", "no-store"), data);
                     } catch (IOException ignored) { }
                 }
                 return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", null, new ByteArrayInputStream(new byte[0]));
@@ -82,6 +89,30 @@ public final class MainActivity extends Activity {
             }
         });
         web.loadUrl(ORIGIN + "/index.html");
+    }
+
+    private void requestFeed(WebMessagePort port, String key) {
+        if (readingFeed || !PublicFeed.allowed(key) || isFinishing()) {
+            port.postMessage(new WebMessage("feed:error")); return;
+        }
+        readingFeed = true;
+        new AlertDialog.Builder(this).setTitle("本次联网读取并运行？")
+            .setMessage(PublicFeed.endpoint(key) + "\n\n仅请求上述公开数据。服务方会看到你的网络地址，不会收到脚本、参数或输出。")
+            .setNegativeButton("取消", (d, i) -> finishFeed(port, "cancel"))
+            .setOnCancelListener(d -> finishFeed(port, "cancel"))
+            .setPositiveButton("允许这一次", (d, i) -> new Thread(() -> {
+                try {
+                    String body = PublicFeed.read(key);
+                    runOnUiThread(() -> finishFeed(port, "ok:" + body));
+                } catch (IOException | RuntimeException ex) {
+                    runOnUiThread(() -> finishFeed(port, "error"));
+                }
+            }, "public-feed").start()).show();
+    }
+
+    private void finishFeed(WebMessagePort port, String result) {
+        readingFeed = false;
+        if (port == exportPort) port.postMessage(new WebMessage("feed:" + result));
     }
 
     // Only the top-level local page receives the port, never the Python worker.

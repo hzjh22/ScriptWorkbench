@@ -128,6 +128,7 @@ function leave(fn) {
   else fn();
 }
 window.goBack=()=>{
+  if(pendingFeed){cancelFeed();return true;}
   if ($('preview').open) {$('preview').close();return true;}
   if ($('dialog').open) {$('dialog').close('no');return true;}
   if(page==='library') {
@@ -138,6 +139,7 @@ window.goBack=()=>{
 };
 function reset(){cancelAnimationFrame(frame);frame=0;$('elapsed').textContent='尚未运行';$('copy').disabled=true;$('state').dataset.phase='';buffer='';$('out').textContent='等待输出…';$('image').hidden=true;$('image').removeAttribute('src');$('progress').hidden=true;$('state').textContent='就绪';}
 function openTask(t){
+  resetFeed();
   if(worker && t.id!==active){message('请先停止正在运行的任务');return;}
   if(current?.id!==t.id){reset();$('args').value='';}
   if(page!=='editor')originPage=page;
@@ -232,9 +234,51 @@ function finish(status){
   if(page==='history')show(page);
   if(page==='library')renderList();
 }
+let pendingFeed=null;
+function resetFeed(){
+  $('feed').value='';$('feedLabel').textContent='离线';$('feedBox').open=false;
+}
+$('feed').onchange=()=>{
+  $('feedLabel').textContent=({rates:'美元汇率',countries:'国家列表'})[$('feed').value]||'离线';
+};
+function cancelFeed(){
+  if(pendingFeed)pendingFeed.cancelled=true;
+  pendingFeed=null;
+  $('start').disabled=$('args').disabled=$('edit').disabled=$('feed').disabled=false;
+  $('state').textContent='就绪';$('state').dataset.phase='';resetFeed();
+}
+let waitingReply=false;
+function receiveFeed(result){
+  waitingReply=false;
+  const request=pendingFeed;
+  if(!request)return;
+  const {args,key,id}=request;
+  cancelFeed();
+  if(page!=='run'||current.id!==id||result==='cancel')return;
+  try{
+    if(!result.startsWith('ok:'))throw Error();
+    const data=JSON.parse(result.slice(3));
+    if(key==='rates'?data?.base!=='USD'||!data.rates||typeof data.rates!=='object':!Array.isArray(data))throw Error();
+    startWorker(args,JSON.stringify(data));
+  }catch{message('未能读取公开数据，脚本未运行。请检查网络后重试。');}
+}
 $('start').onclick=()=>{
+  if(worker||pendingFeed)return;
+  let args;
+  try{args=argv($('args').value);}catch(e){message(e.message);return;}
+  const key=$('feed').value;
+  if(!key){startWorker(args);return;}
+  if(waitingReply){message('上一次请求尚未结束，请稍后再试。');return;}
+  message();reset();
+  pendingFeed={key,args,id:current.id};waitingReply=true;
+  $('start').disabled=$('edit').disabled=$('args').disabled=$('feed').disabled=true;
+  $('state').dataset.phase='busy';$('state').textContent='等待读取…';
+  $('feedBox').open=false;
+  try{window.requestPublicFeed(key);}catch(e){waitingReply=false;cancelFeed();message(e.message);}
+};
+function startWorker(args,publicData){
   if(worker)return;
-  let args;try {args=argv($('args').value);worker=new Worker('runner.js');} catch(e){message(e.message);return;}
+  try {worker=new Worker('runner.js');} catch(e){message(e.message);return;}
   const instance=worker;message();reset();active=current.id;started=Date.now();
   $('start').disabled=$('edit').disabled=$('args').disabled=true;$('stop').disabled=false;$('state').textContent='加载 Python…';
   running(true);
@@ -251,10 +295,10 @@ $('start').onclick=()=>{
     }
     if(d.failed){append(String(d.failed));finish('失败');}else if(d.done)finish('已完成');
   };
-  worker.postMessage({source:current.source,args,modules:current.modules,packages:current.packages});
-};
+  worker.postMessage({source:current.source,args,modules:current.modules,packages:current.packages,publicData});
+}
 $('stop').onclick=()=>finish('已停止');
-$('back').onclick=()=>show(originPage);$('edit').onclick=()=>edit(current);
+$('back').onclick=()=>{if(pendingFeed)cancelFeed();show(originPage);};$('edit').onclick=()=>edit(current);
 $('create').onclick=()=>edit({id:crypto.randomUUID(),name:'',source:''});
 $('cancel').onclick=()=>window.goBack();$('filter').oninput=renderList;
 $('remove').onclick=()=>confirmAction('删除此任务的本地副本？',()=>{if(persist({tasks:model.tasks.filter(t=>t.id!==draft.id)}))show('library');});

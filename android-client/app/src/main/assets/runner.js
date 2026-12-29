@@ -24,6 +24,7 @@ async function execute(py, job, emit) {
   py.FS.chdir(root);
   const modules=validateModules(job.modules);
   await loadWheels(py,job,modules);
+  if(typeof job.publicData==='string')py.FS.writeFile('public_data.json',job.publicData,{encoding:'utf8'});
   if(modules.length)py.FS.mkdir('local_modules');
   for(const item of modules)py.FS.writeFile('local_modules/'+item.name,item.source,{encoding:'utf8'});
   py.FS.writeFile('task.py', job.source, {encoding:'utf8'});

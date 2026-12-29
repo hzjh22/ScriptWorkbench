@@ -67,6 +67,18 @@
     <div class="group identity"><span class="fileicon" data-i="file"></span><div><h2 id="title"></h2><small id="meta"></small></div><button class="icon" id="exportScript" aria-label="导出 .py 文件" data-i="export"></button></div>
     <label for="args">运行参数 <small>选填</small></label><input id="args" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="argsNote" placeholder='例如：--name "小 明"'>
     <p id="argsNote">含空格的值用引号包住，参数不会保存。</p>
+    <details id="feedBox">
+      <summary>本次数据源 <small id="feedLabel">离线</small><span data-i="down"></span></summary>
+      <select id="feed" aria-label="本次数据源">
+        <option value="">离线运行</option>
+        <option value="rates">美元汇率 · Frankfurter</option>
+        <option value="countries">支持的国家 · Nager.Date</option>
+      </select>
+      <p>运行前单独确认联网。脚本可用以下代码读取本次数据：</p>
+      <pre>import json
+with open('public_data.json') as f:
+    print(json.load(f))</pre>
+    </details>
     <div class="console"><div class="line"><h2 data-i="term">终端</h2><span id="state" role="status">就绪</span></div>
       <progress id="progress" aria-label="任务进度" max="100" hidden></progress><img alt="脚本生成的图片" id="image" hidden><pre id="out" tabindex="0">等待输出…</pre>
       <div class="line footer"><small id="elapsed">尚未运行</small><button id="copy" data-i="copy" disabled>复制输出</button></div>
@@ -87,8 +99,8 @@
       <input type="file" id="archive" accept=".json,application/json" hidden>
       <p>备份包含全部脚本、模块的明文源码和置顶状态，不含运行记录。请妥善保管，卸载前先导出。</p>
     </article>
-    <h2>本机环境</h2><article><strong data-i="term">Pyodide 0.27.7</strong><p>脚本在独立的临时目录中运行。可使用内置标准库，不支持联网、系统命令、交互输入或手机文件路径。</p><button id="sample" class="link" data-i="plus">添加入门示例</button></article>
-    <p class="hint" data-i="shield">记录不含参数和输出。卸载应用会清除本机脚本和记录。</p><p class="build">Script Workbench · 0.6.0 测试版</p>
+    <h2>本机环境</h2><article><strong data-i="term">Pyodide 0.27.7</strong><p>默认离线。运行前可授权读取一次指定公开数据。脚本不能直接联网、执行系统命令或访问手机文件路径。</p><button id="sample" class="link" data-i="plus">添加入门示例</button></article>
+    <p class="hint" data-i="shield">记录不含参数和输出。卸载应用会清除本机脚本和记录。</p><p class="build">Script Workbench · 0.7.0 测试版</p>
   </section>
 </main>
 <nav aria-label="主导航"><button data-i="grid" data-page="library">脚本库</button><button data-i="history" data-page="history">运行记录</button><button data-i="settings" data-page="prefs">设置</button></nav>
