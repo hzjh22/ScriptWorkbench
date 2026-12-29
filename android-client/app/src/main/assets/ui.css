@@ -111,6 +111,11 @@ label small {margin-left:6px}
 input:not([type=checkbox]) {display:block; width:100%; padding:12px 14px; margin:8px 0 16px; font-size:1rem}
 input::placeholder {color:var(--sub)}
 #argsNote {margin:-8px 0 18px}
+#jobBox {border-bottom:1px solid var(--line); padding:0 2px}
+#jobBox summary {margin:0; font-size:.94rem}
+#jobBadge {margin-left:auto; color:var(--brand)}
+#jobBox p {font-size:.85rem; color:var(--sub); margin:8px 0}
+#jobRecord {margin-bottom:14px}
 #feedBox {border-block:1px solid var(--line); padding:0 2px}
 #feedBox summary {margin:0; font-size:.94rem}
 #feedLabel {margin-left:auto; color:var(--brand)}

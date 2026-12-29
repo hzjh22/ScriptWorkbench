@@ -1,4 +1,4 @@
-# Script Workbench · Android 0.7.0（测试版）
+# Script Workbench · Android 0.8.0（测试版）
 
 这是独立的 Android 客户端，不需要 Windows 主机。支持 Android 8+，请使用支持 WebAssembly、Web Worker、crypto.randomUUID 的新版 Android System WebView。桌面端仍保留在仓库根目录。
 
@@ -12,6 +12,12 @@
 - 运行时参数按空格切分，支持引号；不经过系统 Shell。脚本通过 `sys.argv` 或 `argparse` 使用参数。记录最多保留 30 条状态和时长，不保存输入参数、输出文本。脚本源代码明文保存在本地，请勿把密钥写进脚本。卸载会清空数据。
 - 支持 `print('@swb:{"type":"progress","value":70}')`。将 PNG 写在运行时工作目录后输出 `@swb:{"type":"image","path":"result.png"}` 可预览图片（也可用 `qrcode`，上限 1 MiB）。运行结束后临时文件丢弃。
 - 不请求广泛存储权限。仅支持部分标准库和下列离线依赖；不支持系统命令、Windows 路径、Telegram 登录或跨设备同步。不是恶意代码隔离工具，只运行可信脚本。
+
+## 后台任务（实验性）
+
+在运行页展开「后台运行」，选择尽快或延迟 1、15、60 分钟，点「安排任务」并在系统原生弹窗确认。全应用最多一个任务；运行页与运行记录均可刷新状态、取消。安排时只存已保存的主脚本和本地依赖副本，修改原脚本不会改变副本。取消或结束时删除副本。只运行可信代码。
+
+使用 Android JobScheduler，不申请精确闹钟或常驻权限。非准点、非周期，关机不保留，强停、省电或系统资源不足可能导致中断。后台执行使用单独的离线 WebView 和新 Worker，不能传参、读取公开数据或取回输出。60 秒时限包含加载时间。最近一次后台状态与前台历史独立，记录名称和最早时间，不参与备份。需真机验证系统调度、取消及 WebView 生命周期。
 
 ## 单次公开数据读取
 
@@ -68,6 +74,7 @@ CHROME=/path/to/chromium node tests/layout.cjs
 CHROME=/path/to/chromium node tests/documents.cjs
 CHROME=/path/to/chromium node tests/modules.cjs
 CHROME=/path/to/chromium node tests/packages.cjs
+CHROME=/path/to/chromium node tests/jobs.cjs
 ```
 
 输出位于 `app/build/outputs/apk/debug/app-debug.apk`。调试签名只用于测试，公开发行时请自行配置正式签名。解释器来自 [Pyodide 0.27.7](https://github.com/pyodide/pyodide/tree/0.27.7)（MPL-2.0）及 [CPython](https://docs.python.org/3/license.html)，构建只复制锁定版本的预编译运行时，未修改上游源码。

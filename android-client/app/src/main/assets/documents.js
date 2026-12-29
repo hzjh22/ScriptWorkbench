@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   const format='script-workbench', maxBytes=16*1024*1024;
-  let port, noticeTimer, plan;
+  let port, jobPort, noticeTimer, plan;
   function notice(text){
     clearTimeout(noticeTimer);
     $('notice').textContent=text;
@@ -14,6 +14,13 @@
   window.addEventListener('message',event=>{
     if(event.data!=='workbench-export'||port||!event.ports[0]||event.source)return;
     port=event.ports[0];
+    jobPort=event.ports[1];
+    if(jobPort){
+      jobPort.onmessage=({data})=>{
+        if(typeof data==='string'&&data.startsWith('job:'))applyJobStatus(data.slice(4));
+      };
+      refreshJobStatus();
+    }
     port.onmessage=({data})=>{
       if(typeof data==='string'&&data.startsWith('feed:')){
         receiveFeed(data.slice(5));return;
@@ -23,6 +30,35 @@
       else if(data!=='cancel')notice('导出失败，请检查目标目录和可用空间');
     };
   });
+  let scheduledId='',jobBusy=false;
+  function refreshJobStatus(){jobPort?.postMessage('job:status');}
+  function applyJobStatus(reply){
+    if(reply==='error'){notice('安排失败，请刷新状态后检查是否已有任务或存储不足');refreshJobStatus();return;}
+    const {name,state,earliest,id,busy}=JSON.parse(reply);
+    scheduledId=id;jobBusy=!!busy;
+    const when=state==='等待执行'?' · 最早 '+new Date(earliest).toLocaleString():'';
+    const text=state?`${name} · ${state}${when}`:'没有后台任务';
+    $('jobStatus').textContent=$('jobResult').textContent=text;
+    $('jobRecord').hidden=!state;
+    $('jobBadge').textContent=busy?state:'仅一次';
+    $('cancelJob').hidden=$('stopJob').hidden=!busy;
+    $('scheduleJob').disabled=$('jobDelay').disabled=!!busy;
+  }
+  function sendJob(action){
+    if(!jobPort){notice('后台任务接口不可用');return;}
+    jobPort.postMessage('job:'+action);
+  }
+  $('scheduleJob').onclick=()=>{
+    if(worker||pendingFeed||jobBusy){notice('请先结束当前任务');return;}
+    if($('args').value.trim()||$('feed').value){notice('后台仅支持离线无参数脚本，请先清空参数并选择离线');return;}
+    const {id,name,source,modules,packages}=current;
+    sendJob(JSON.stringify({id,name,source,modules,packages,minutes:Number($('jobDelay').value)}));
+  };
+  $('cancelJob').onclick=$('stopJob').onclick=()=>sendJob('cancel');
+  $('refreshJob').onclick=$('checkJob').onclick=refreshJobStatus;
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshJobStatus();});
+  window.refreshScheduledJob=refreshJobStatus;
+  window.hasScheduledCopy=id=>jobBusy&&scheduledId===id;
   window.requestPublicFeed=key=>{
     if(!port)throw Error('当前环境不支持读取公开数据');
     port.postMessage('feed:'+key);

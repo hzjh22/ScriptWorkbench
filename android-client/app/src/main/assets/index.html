@@ -79,6 +79,13 @@
 with open('public_data.json') as f:
     print(json.load(f))</pre>
     </details>
+    <details id="jobBox">
+      <summary>后台运行 <small id="jobBadge">仅一次</small><span data-i="down"></span></summary>
+      <p>使用当前已保存的脚本副本。离线、无参数，最长 60 秒，只保留状态。系统可能延迟或中断。</p>
+      <div class="line"><select id="jobDelay" aria-label="最早运行时间"><option value="0">尽快运行</option><option value="1">1 分钟后</option><option value="15">15 分钟后</option><option value="60">1 小时后</option></select><button class="link" id="scheduleJob" data-i="clock">安排任务</button></div>
+      <p id="jobStatus" role="status"></p>
+      <div class="line"><button id="refreshJob" class="link">刷新状态</button><button id="cancelJob" class="danger" hidden>取消任务</button></div>
+    </details>
     <div class="console"><div class="line"><h2 data-i="term">终端</h2><span id="state" role="status">就绪</span></div>
       <progress id="progress" aria-label="任务进度" max="100" hidden></progress><img alt="脚本生成的图片" id="image" hidden><pre id="out" tabindex="0">等待输出…</pre>
       <div class="line footer"><small id="elapsed">尚未运行</small><button id="copy" data-i="copy" disabled>复制输出</button></div>
@@ -86,6 +93,7 @@ with open('public_data.json') as f:
     <div class="dock"><button id="start" data-i="play" class="primary">开始运行</button><button id="stop" data-i="stop" disabled hidden>停止运行</button></div>
   </section>
   <section id="history" hidden><div class="line heading"><h1>运行记录</h1><button class="danger" id="clear" data-i="trash">清空</button></div>
+    <article id="jobRecord" hidden><strong>最近的后台任务</strong><p id="jobResult" role="status"></p><div class="line"><button class="link" id="checkJob">刷新状态</button><button class="danger" id="stopJob" hidden>取消任务</button></div></article>
     <div id="records" class="list"></div>
   </section>
   <section id="prefs" hidden><h1 class="heading">设置</h1>
@@ -100,7 +108,7 @@ with open('public_data.json') as f:
       <p>备份包含全部脚本、模块的明文源码和置顶状态，不含运行记录。请妥善保管，卸载前先导出。</p>
     </article>
     <h2>本机环境</h2><article><strong data-i="term">Pyodide 0.27.7</strong><p>默认离线。运行前可授权读取一次指定公开数据。脚本不能直接联网、执行系统命令或访问手机文件路径。</p><button id="sample" class="link" data-i="plus">添加入门示例</button></article>
-    <p class="hint" data-i="shield">记录不含参数和输出。卸载应用会清除本机脚本和记录。</p><p class="build">Script Workbench · 0.7.0 测试版</p>
+    <p class="hint" data-i="shield">记录不含参数和输出。卸载应用会清除本机脚本和记录。</p><p class="build">Script Workbench · 0.8.0 测试版</p>
   </section>
 </main>
 <nav aria-label="主导航"><button data-i="grid" data-page="library">脚本库</button><button data-i="history" data-page="history">运行记录</button><button data-i="settings" data-page="prefs">设置</button></nav>

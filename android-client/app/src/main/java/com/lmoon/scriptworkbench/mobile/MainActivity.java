@@ -19,7 +19,7 @@ public final class MainActivity extends Activity {
     private static final int PICK = 20;
     private static final int SAVE = 21;
     private static final String ORIGIN = "https://" + HOST;
-    private WebMessagePort exportPort;
+    private WebMessagePort exportPort, jobPort;
     private boolean readingFeed;
     private byte[] pendingWrite;
     private ValueCallback<Uri[]> picker;
@@ -56,7 +56,16 @@ public final class MainActivity extends Activity {
                         else requestSave(request);
                     }
                 });
-                view.postWebMessage(new WebMessage("workbench-export", new WebMessagePort[]{ports[1]}), Uri.parse(ORIGIN));
+                if (jobPort != null) jobPort.close();
+                WebMessagePort[] jobs = view.createWebMessageChannel();
+                jobPort = jobs[0];
+                jobPort.setWebMessageCallback(new WebMessagePort.WebMessageCallback() {
+                    @Override public void onMessage(WebMessagePort port, WebMessage message) {
+                        String data = message.getData();
+                        if (port == jobPort && data != null && data.startsWith("job:")) jobAction(port, data.substring(4));
+                    }
+                });
+                view.postWebMessage(new WebMessage("workbench-export", new WebMessagePort[]{ports[1], jobs[1]}), Uri.parse(ORIGIN));
             }
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return true; }
             @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest request) {
@@ -89,6 +98,31 @@ public final class MainActivity extends Activity {
             }
         });
         web.loadUrl(ORIGIN + "/index.html");
+    }
+
+    private void jobAction(WebMessagePort port, String action) {
+        if (port != jobPort || isFinishing()) return;
+        if (action.equals("status")) {
+            port.postMessage(new WebMessage("job:" + OfflineJob.status(this))); return;
+        }
+        try {
+            boolean cancel = action.equals("cancel");
+            JSONObject task = cancel ? null : new JSONObject(action);
+            int minutes = cancel ? 0 : task.getInt("minutes");
+            String description = cancel ? "将停止或取消当前后台任务。" :
+                task.getString("name") + "\n\n" + (minutes == 0 ? "尽快运行" : "最早在 " + minutes + " 分钟后运行") +
+                "\n\n" + "只运行此刻的副本一次。无参数、离线、最多 60 秒，仅记录状态。修改原脚本不改变副本。系统可能延迟或中断。";
+            new AlertDialog.Builder(this).setTitle(cancel ? "取消后台任务？" : "确认后台运行？")
+                .setMessage(description)
+                .setNegativeButton("返回", (d,i) -> jobAction(port, "status"))
+                .setOnCancelListener(d -> jobAction(port, "status"))
+                .setPositiveButton(cancel ? "取消任务" : "确认安排", (d,i) -> {
+                    if (port != jobPort) return;
+                    if (cancel) OfflineJob.cancel(this);
+                    else if (!OfflineJob.schedule(this, task)) { port.postMessage(new WebMessage("job:error")); return; }
+                    jobAction(port, "status");
+                }).show();
+        } catch (JSONException | RuntimeException e) { port.postMessage(new WebMessage("job:error")); }
     }
 
     private void requestFeed(WebMessagePort port, String key) {
@@ -175,6 +209,7 @@ public final class MainActivity extends Activity {
         });
     }
     @Override protected void onDestroy() {
+        if (jobPort != null) { jobPort.close(); jobPort = null; }
         if (exportPort != null) { exportPort.close(); exportPort = null; }
         if (picker != null) picker.onReceiveValue(null);
         web.destroy();

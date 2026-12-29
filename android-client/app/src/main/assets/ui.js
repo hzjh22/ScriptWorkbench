@@ -112,6 +112,7 @@ function show(next){
   });
   if(page==='library')renderList();
   if(page==='history'){
+    window.refreshScheduledJob?.();
     $('clear').disabled=!model.history.length;
     $('records').replaceChildren(...model.history.map(h=>{
       const ok=h.status==='已完成', stopped=h.status==='已停止';
@@ -140,6 +141,7 @@ window.goBack=()=>{
 function reset(){cancelAnimationFrame(frame);frame=0;$('elapsed').textContent='尚未运行';$('copy').disabled=true;$('state').dataset.phase='';buffer='';$('out').textContent='等待输出…';$('image').hidden=true;$('image').removeAttribute('src');$('progress').hidden=true;$('state').textContent='就绪';}
 function openTask(t){
   resetFeed();
+  $('jobBox').open=false;$('jobDelay').value='0';window.refreshScheduledJob?.();
   if(worker && t.id!==active){message('请先停止正在运行的任务');return;}
   if(current?.id!==t.id){reset();$('args').value='';}
   if(page!=='editor')originPage=page;
@@ -301,7 +303,10 @@ $('stop').onclick=()=>finish('已停止');
 $('back').onclick=()=>{if(pendingFeed)cancelFeed();show(originPage);};$('edit').onclick=()=>edit(current);
 $('create').onclick=()=>edit({id:crypto.randomUUID(),name:'',source:''});
 $('cancel').onclick=()=>window.goBack();$('filter').oninput=renderList;
-$('remove').onclick=()=>confirmAction('删除此任务的本地副本？',()=>{if(persist({tasks:model.tasks.filter(t=>t.id!==draft.id)}))show('library');});
+$('remove').onclick=()=>{
+  if(window.hasScheduledCopy?.(draft.id)){message('请先在运行记录中取消此脚本的后台任务。');return;}
+  confirmAction('删除此任务的本地副本？',()=>{if(persist({tasks:model.tasks.filter(t=>t.id!==draft.id)}))show('library');});
+};
 $('save').onclick=()=>{
   const t={id:draft.id,pin:!!draft.pin,name:$('name').value.trim(),source:$('code').value};
   if(editModules.length)t.modules=editModules;
