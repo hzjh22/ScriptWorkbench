@@ -1,0 +1,29 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Script Workbench</title><link rel="stylesheet" href="ui.css"></head>
+<body><main>
+<header><b class="logo">❯_</b><strong>Script Workbench</strong><small>本机离线</small></header>
+<p id="alert" role="alert" hidden></p>
+<section id="library"><h1>任务库 <small id="count"></small></h1>
+<div class="pair"><button class="primary" id="create">＋ 新建脚本</button><button id="import">导入 .py</button></div>
+<input type="file" id="file" accept=".py,text/x-python,text/plain" hidden>
+<input id="filter" type="search" placeholder="搜索任务" aria-label="搜索任务"><div id="tasks"></div>
+<p class="tip">导入的是脚本副本，不会改动原文件。只运行你信任的代码。</p></section>
+<section id="editor" hidden><h1 id="editHeading">编辑任务</h1>
+<label>任务名称<input id="name" maxlength="80" placeholder="例：汇总数据"></label>
+<label>Python 源码<textarea id="code" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="print('你好，工作台')"></textarea></label>
+<div class="pair"><button id="save" class="primary">保存任务</button><button id="cancel">取消</button></div>
+<button id="remove" class="danger">删除任务</button></section>
+<section id="run" hidden><div class="line"><button id="back">‹ 任务库</button><button id="edit">编辑任务</button></div>
+<h1 id="title"></h1><label>本次参数<input id="args" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder='例如：--name "小 明"'></label>
+<p class="tip">空格分隔，含空格的值用引号包住。参数不保存。</p>
+<div class="pair"><button id="start" class="primary">▶ 开始运行</button><button id="stop" class="danger" disabled>停止</button></div>
+<div class="line"><h2>终端</h2><small id="state" role="status">就绪</small></div>
+<progress id="progress" max="100" hidden></progress><img alt="脚本生成的图片" id="image" hidden><pre id="out" tabindex="0">等待输出…</pre></section>
+<section id="history" hidden><div class="line"><h1>运行记录</h1><button id="clear">清空</button></div><div id="records"></div></section>
+<section id="prefs" hidden><h1>设置</h1><article><label>单次运行时限<select id="limit"><option value="30">30 秒</option><option value="120">2 分钟</option><option value="300">5 分钟</option></select></label>
+<label class="line">保存最近 30 条运行状态<input type="checkbox" id="remember"></label></article>
+<article><h2>本机 Python</h2><p>Pyodide 0.27.7 · WebAssembly</p><p>每次运行使用独立临时目录。可使用内置标准库，不支持系统命令、联网、交互输入或直接访问手机路径。</p><p>脚本和记录保存在应用本地，卸载将清除数据。记录不包含终端输出和参数。</p><button id="sample">添加示例任务</button></article></section>
+</main><nav><button data-page="library">任务库</button><button data-page="history">运行记录</button><button data-page="prefs">设置</button></nav>
+<dialog id="dialog"><p id="question"></p><form method="dialog" class="pair"><button value="no">取消</button><button value="yes" class="danger">确认</button></form></dialog>
+<script src="ui.js"></script></body></html>

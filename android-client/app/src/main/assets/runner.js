@@ -1,0 +1,58 @@
+// Also loaded by the Node integration test. Allocate one worker per run.
+async function execute(py, job, emit) {
+  py.setStdout({batched: text => emit({line: text})});
+  py.setStderr({batched: text => emit({line: text, error: true})});
+  py.setStdin({error: true});
+  const root = '/home/pyodide';
+  py.FS.chdir(root);
+  py.FS.writeFile('task.py', job.source, {encoding:'utf8'});
+  py.globals.set('_args', JSON.stringify(job.args));
+  try {
+    await py.runPythonAsync(`
+import sys, json, runpy
+sys.argv = ['task.py', *json.loads(_args)]
+try:
+    runpy.run_path('task.py', run_name='__main__')
+except SystemExit as exc:
+    if exc.code not in (0, None):
+        raise RuntimeError('退出码: ' + str(exc.code)) from None
+finally:
+    sys.stdout.flush()
+    sys.stderr.flush()
+`);
+  } finally { py.globals.delete('_args'); }
+}
+if (typeof module !== 'undefined') module.exports = {execute};
+else self.onmessage = async ({data}) => {
+  self.onmessage = null;
+  const send = self.postMessage.bind(self);
+  let count = 0, size = 0;
+  try {
+    importScripts('python/pyodide.js');
+    const py = await loadPyodide({indexURL:new URL('python/', self.location.href).href});
+    send({ready:true});
+    await execute(py, data, msg => {
+      const text = msg.line;
+      if (text.startsWith('@swb:') && text.length < 4096) {
+        try {
+          const event = JSON.parse(text.slice(5));
+          if (event?.type === 'progress' && Number.isFinite(event.value)) {
+            if (++count < 5000) send({progress:event.value});
+            return;
+          }
+          if (['image','qrcode'].includes(event?.type) && typeof event.path === 'string' && /\.png$/i.test(event.path)) {
+            const path = py.FS.lookupPath(event.path, {follow:true}).path;
+            if (path.startsWith('/home/pyodide/') && py.FS.stat(path).size <= 1048576 && ++count < 100) {
+              send({png:py.FS.readFile(path)}); return;
+            }
+          }
+        } catch { /* Unrecognized output remains ordinary text. */ }
+      }
+      if (++count <= 5000 && size < 131072) {
+        msg.line = text.slice(0, 131072 - size); size += msg.line.length;
+        send(msg);
+      } else if (size !== -1) { send({line:'[已达到输出上限]'}); size = -1; count = 6000; }
+    });
+    send({done:true});
+  } catch (e) { send({failed:String(e).slice(-8000)}); }
+};

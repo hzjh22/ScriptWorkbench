@@ -1,0 +1,29 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'com.lmoon.scriptworkbench.mobile'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.lmoon.scriptworkbench.mobile'
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName '0.1.0'
+    }
+    sourceSets.main.assets.srcDir(layout.buildDirectory.dir('offline'))
+}
+
+// Bundle a pinned CPython/Wasm runtime. No downloads on the phone.
+tasks.register('copyPython', Sync) {
+    from('../node_modules/pyodide') {
+        include 'pyodide.js', 'pyodide.asm.js', 'pyodide.asm.wasm', 'python_stdlib.zip', 'pyodide-lock.json'
+        into 'python'
+    }
+    into(layout.buildDirectory.dir('offline'))
+    doFirst {
+        if (!file('../node_modules/pyodide/pyodide.asm.wasm').exists()) {
+            throw new GradleException('Run npm ci in android-client before building.')
+        }
+    }
+}
+preBuild.dependsOn(copyPython)

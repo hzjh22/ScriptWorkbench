@@ -1,0 +1,26 @@
+# Script Workbench · Android 0.1.0（离线预览版）
+
+这是独立的 Android 客户端，不需要 Windows 主机。支持 Android 8+，请使用支持 WebAssembly、Web Worker、crypto.randomUUID 的新版 Android System WebView。桌面端仍保留在仓库根目录。
+
+## 试运行
+
+打开「你好，Python」，本次参数填写 `--name "小 明"`，点开始运行，会看到问候语和 100% 进度条。任务库可以新建脚本或通过系统文件选择器导入 UTF-8 单文件 `.py`（最大 512 KiB）；请先检查源码，保存后才可主动运行。导入的是副本，不会改写原文件。
+
+- 每次执行都在新的 Worker 中加载离线 CPython。标准输出、报错、手动停止和超时可用。仅适合前台短任务，切到后台后系统可能挂起或回收，超时不保证精确。
+- 运行时参数按空格切分，支持引号；不经过系统 Shell。脚本通过 `sys.argv` 或 `argparse` 使用参数。记录最多保留 30 条状态和时长，不保存输入参数、输出文本。脚本源代码明文保存在本地，请勿把密钥写进脚本。卸载会清空数据。
+- 支持 `print('@swb:{"type":"progress","value":70}')`。将 PNG 写在运行时工作目录后输出 `@swb:{"type":"image","path":"result.png"}` 可预览图片（也可用 `qrcode`，上限 1 MiB）。运行结束后临时文件丢弃。
+- 不请求联网和广泛存储权限。只支持内置 Python 标准库的可用子集；不含桌面端的系统命令、第三方依赖管理、扫描表单、Windows 路径、Telegram 网络登录或跨设备同步。不是恶意代码隔离工具，只运行可信脚本。
+
+## 构建与测试
+
+在本目录使用 JDK 17、Android SDK 35、Gradle 8.9 和 Node.js 22+：
+
+```sh
+npm ci
+node tests/run.cjs
+gradle :app:assembleDebug
+# 可选：CHROME 为本地 Chromium 可执行文件的绝对路径
+CHROME=/path/to/chromium node tests/browser.cjs
+```
+
+输出位于 `app/build/outputs/apk/debug/app-debug.apk`。调试签名只用于测试，公开发行时请自行配置正式签名。解释器来自 [Pyodide 0.27.7](https://github.com/pyodide/pyodide/tree/0.27.7)（MPL-2.0）及 [CPython](https://docs.python.org/3/license.html)，构建只复制锁定版本的预编译运行时，未修改上游源码。
