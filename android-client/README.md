@@ -1,4 +1,4 @@
-# Script Workbench · Android 0.4.0（离线测试版）
+# Script Workbench · Android 0.5.0（离线测试版）
 
 这是独立的 Android 客户端，不需要 Windows 主机。支持 Android 8+，请使用支持 WebAssembly、Web Worker、crypto.randomUUID 的新版 Android System WebView。桌面端仍保留在仓库根目录。
 
@@ -12,6 +12,12 @@
 - 运行时参数按空格切分，支持引号；不经过系统 Shell。脚本通过 `sys.argv` 或 `argparse` 使用参数。记录最多保留 30 条状态和时长，不保存输入参数、输出文本。脚本源代码明文保存在本地，请勿把密钥写进脚本。卸载会清空数据。
 - 支持 `print('@swb:{"type":"progress","value":70}')`。将 PNG 写在运行时工作目录后输出 `@swb:{"type":"image","path":"result.png"}` 可预览图片（也可用 `qrcode`，上限 1 MiB）。运行结束后临时文件丢弃。
 - 不请求联网和广泛存储权限。只支持内置 Python 标准库的可用子集；不含桌面端的系统命令、第三方依赖管理、扫描表单、Windows 路径、Telegram 网络登录或跨设备同步。不是恶意代码隔离工具，只运行可信脚本。
+
+## 本地模块
+
+在编辑页展开「本地模块」，选择可信的 UTF-8 单文件 `helper.py`，检查源码，主脚本写入 `import helper` 后保存。各脚本模块互相独立，执行时在标准库之后查找。只支持英文标识符，避免与标准库重名。每个脚本最多 12 个模块，单个最大 256 KiB，合计最大 1 MiB。暂不支持 pip、原生扩展或多层包目录。
+
+含模块的整库备份使用第 2 版格式，须使用 0.5.0 及以上版本恢复；仍可恢复旧版备份。单独导出只保存主脚本。应用内移除模块不影响手机上的原文件。
 
 ## 导出与恢复
 
@@ -31,6 +37,7 @@ gradle :app:assembleDebug
 CHROME=/path/to/chromium node tests/browser.cjs
 CHROME=/path/to/chromium node tests/layout.cjs
 CHROME=/path/to/chromium node tests/documents.cjs
+CHROME=/path/to/chromium node tests/modules.cjs
 ```
 
 输出位于 `app/build/outputs/apk/debug/app-debug.apk`。调试签名只用于测试，公开发行时请自行配置正式签名。解释器来自 [Pyodide 0.27.7](https://github.com/pyodide/pyodide/tree/0.27.7)（MPL-2.0）及 [CPython](https://docs.python.org/3/license.html)，构建只复制锁定版本的预编译运行时，未修改上游源码。

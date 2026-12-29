@@ -1,15 +1,23 @@
 // Also loaded by the Node integration test. Allocate one worker per run.
+if(typeof module==='undefined')importScripts('modules.js');
+const validateModules=typeof module==='undefined'?checkedModules:require('./modules.js').checkedModules;
 async function execute(py, job, emit) {
   py.setStdout({batched: text => emit({line: text})});
   py.setStderr({batched: text => emit({line: text, error: true})});
   py.setStdin({error: true});
   const root = '/home/pyodide';
   py.FS.chdir(root);
+  const modules=validateModules(job.modules);
+  if(modules.length)py.FS.mkdir('local_modules');
+  for(const item of modules)py.FS.writeFile('local_modules/'+item.name,item.source,{encoding:'utf8'});
   py.FS.writeFile('task.py', job.source, {encoding:'utf8'});
   py.globals.set('_args', JSON.stringify(job.args));
   try {
     await py.runPythonAsync(`
 import sys, json, runpy
+import os
+if os.path.isdir('local_modules'):
+    sys.path.append(os.path.abspath('local_modules'))
 sys.argv = ['task.py', *json.loads(_args)]
 try:
     runpy.run_path('task.py', run_name='__main__')

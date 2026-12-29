@@ -124,7 +124,7 @@ function show(next){
   window.scrollTo(0,page==='library'?listScroll:0);
 }
 function leave(fn) {
-  if (page==='editor' && (draft.name!==$('name').value || draft.source!==$('code').value)) confirmAction('放弃未保存的修改？',fn);
+  if (page==='editor' && (draft.name!==$('name').value || draft.source!==$('code').value || JSON.stringify(draft.modules||[])!==JSON.stringify(editModules))) confirmAction('放弃未保存的修改？',fn);
   else fn();
 }
 window.goBack=()=>{
@@ -141,13 +141,50 @@ function openTask(t){
   if(worker && t.id!==active){message('请先停止正在运行的任务');return;}
   if(current?.id!==t.id){reset();$('args').value='';}
   if(page!=='editor')originPage=page;
-  $('meta').textContent=`Python · ${lines(t)} 行 · 时限 ${model.limit} 秒`;
+  const count=t.modules?.length||0;
+  $('meta').textContent=`Python · ${lines(t)} 行 · 时限 ${model.limit} 秒`+(count?` · ${count} 个模块`:'');
   current=t;$('title').textContent=t.name;show('run');
 }
-let draft;
+let draft,editModules;
+function showModules(){
+  $('moduleError').hidden=true;
+  $('moduleCount').textContent=editModules.length;
+  $('moduleList').replaceChildren(...editModules.map((item,i)=>{
+    const row=element('div','module');
+    const view=element('details','');
+    const title=element('summary','',item.name);
+    title.append(glyph('down'));
+    view.append(title,element('pre','',item.source));
+    const remove=element('button','danger','移除');
+    remove.setAttribute('aria-label','移除 '+item.name);
+    remove.onclick=()=>{editModules.splice(i,1);showModules();};
+    row.append(view,remove);
+    return row;
+  }));
+}
+$('addModule').onclick=()=>$('moduleFile').click();
+$('moduleFile').onchange=async()=>{
+  const file=$('moduleFile').files[0], target=editModules;
+  $('moduleFile').value='';
+  if(!file)return;
+  try{
+    if(file.size>262144)throw Error('单个模块上限 256 KiB。');
+    const source=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());
+    if(page!=='editor'||editModules!==target)return;
+    editModules=checkedModules([...target,{name:file.name,source}]);
+    showModules();
+    $('moduleList').lastElementChild.firstElementChild.open=true;
+  }catch(err){
+    if(page!=='editor'||editModules!==target)return;
+    $('moduleError').textContent=err instanceof TypeError?'请使用 UTF-8 编码的 Python 模块。':err.message;
+    $('moduleError').hidden=false;
+  }
+};
 function edit(t) {
   if(worker){message('请先停止正在运行的任务');return;}
   editFrom=page;draft=t;$('name').value=t.name;$('code').value=t.source;
+  editModules=[...(t.modules||[])];
+  $('dependencies').open=!!editModules.length;showModules();
   $('remove').hidden=!model.tasks.some(x=>x.id===t.id);
   $('editHeading').textContent=$('remove').hidden?'新建脚本':'编辑脚本';
   show('editor');code.setSelectionRange(0,0);code.scrollTop=code.scrollLeft=0;updateCode();
@@ -196,7 +233,7 @@ $('start').onclick=()=>{
     }
     if(d.failed){append(String(d.failed));finish('失败');}else if(d.done)finish('已完成');
   };
-  worker.postMessage({source:current.source,args});
+  worker.postMessage({source:current.source,args,modules:current.modules});
 };
 $('stop').onclick=()=>finish('已停止');
 $('back').onclick=()=>show(originPage);$('edit').onclick=()=>edit(current);
@@ -205,6 +242,7 @@ $('cancel').onclick=()=>window.goBack();$('filter').oninput=renderList;
 $('remove').onclick=()=>confirmAction('删除此任务的本地副本？',()=>{if(persist({tasks:model.tasks.filter(t=>t.id!==draft.id)}))show('library');});
 $('save').onclick=()=>{
   const t={id:draft.id,pin:!!draft.pin,name:$('name').value.trim(),source:$('code').value};
+  if(editModules.length)t.modules=editModules;
   if(!t.name||!t.source.trim()||new Blob([t.source]).size>524288){message('请填写名称和源码，脚本上限 512 KB。');return;}
   if(persist({tasks:[t,...model.tasks.filter(x=>x.id!==t.id)]})){
     $('filter').value='';pinnedOnly=false;listScroll=0;

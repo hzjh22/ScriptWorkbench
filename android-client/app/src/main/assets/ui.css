@@ -152,6 +152,15 @@ img {display:block; max-width:100%; max-height:320px; margin:auto}
 .hint {align-items:flex-start; margin:16px 0}
 .hint svg {width:18px}
 #remove {margin:4px auto}
+#dependencies {padding:4px 14px; background:var(--card); border:1px solid var(--line); border-radius:14px}
+#dependencies summary {margin:0; overflow-wrap:anywhere}
+#moduleCount {margin-right:auto; font-size:.88rem; color:var(--sub)}
+#dependencies p {font-size:.86rem; color:var(--sub); margin:6px 0 12px}
+#dependencies #moduleError {color:var(--danger)}
+.module {display:flex; gap:8px; align-items:flex-start; border-top:1px solid var(--line)}
+.module details {flex:1}
+.module summary {font:.9rem var(--mono)}
+.module pre {overflow:auto; max-height:180px; margin-bottom:10px; background:var(--soft); padding:8px; font:.85rem/1.6 var(--mono)}
 
 /* Preferences and confirmations */
 #prefs h2 {font-size:.89rem; color:var(--sub); margin:24px 0 10px}
