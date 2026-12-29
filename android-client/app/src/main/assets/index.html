@@ -1,29 +1,72 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
 <title>Script Workbench</title><link rel="stylesheet" href="ui.css"></head>
-<body><main>
-<header><b class="logo">❯_</b><strong>Script Workbench</strong><small>本机离线</small></header>
-<p id="alert" role="alert" hidden></p>
-<section id="library"><h1>任务库 <small id="count"></small></h1>
-<div class="pair"><button class="primary" id="create">＋ 新建脚本</button><button id="import">导入 .py</button></div>
-<input type="file" id="file" accept=".py,text/x-python,text/plain" hidden>
-<input id="filter" type="search" placeholder="搜索任务" aria-label="搜索任务"><div id="tasks"></div>
-<p class="tip">导入的是脚本副本，不会改动原文件。只运行你信任的代码。</p></section>
-<section id="editor" hidden><h1 id="editHeading">编辑任务</h1>
-<label>任务名称<input id="name" maxlength="80" placeholder="例：汇总数据"></label>
-<label>Python 源码<textarea id="code" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="print('你好，工作台')"></textarea></label>
-<div class="pair"><button id="save" class="primary">保存任务</button><button id="cancel">取消</button></div>
-<button id="remove" class="danger">删除任务</button></section>
-<section id="run" hidden><div class="line"><button id="back">‹ 任务库</button><button id="edit">编辑任务</button></div>
-<h1 id="title"></h1><label>本次参数<input id="args" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder='例如：--name "小 明"'></label>
-<p class="tip">空格分隔，含空格的值用引号包住。参数不保存。</p>
-<div class="pair"><button id="start" class="primary">▶ 开始运行</button><button id="stop" class="danger" disabled>停止</button></div>
-<div class="line"><h2>终端</h2><small id="state" role="status">就绪</small></div>
-<progress id="progress" max="100" hidden></progress><img alt="脚本生成的图片" id="image" hidden><pre id="out" tabindex="0">等待输出…</pre></section>
-<section id="history" hidden><div class="line"><h1>运行记录</h1><button id="clear">清空</button></div><div id="records"></div></section>
-<section id="prefs" hidden><h1>设置</h1><article><label>单次运行时限<select id="limit"><option value="30">30 秒</option><option value="120">2 分钟</option><option value="300">5 分钟</option></select></label>
-<label class="line">保存最近 30 条运行状态<input type="checkbox" id="remember"></label></article>
-<article><h2>本机 Python</h2><p>Pyodide 0.27.7 · WebAssembly</p><p>每次运行使用独立临时目录。可使用内置标准库，不支持系统命令、联网、交互输入或直接访问手机路径。</p><p>脚本和记录保存在应用本地，卸载将清除数据。记录不包含终端输出和参数。</p><button id="sample">添加示例任务</button></article></section>
-</main><nav><button data-page="library">任务库</button><button data-page="history">运行记录</button><button data-page="prefs">设置</button></nav>
-<dialog id="dialog"><p id="question"></p><form method="dialog" class="pair"><button value="no">取消</button><button value="yes" class="danger">确认</button></form></dialog>
-<script src="ui.js"></script></body></html>
+<body>
+<main>
+  <header class="line" id="brand"><div class="group"><b class="logo" data-i="term"></b>Script Workbench</div>
+    <button id="theme" aria-label="切换主题" class="icon" data-i="moon"></button></header>
+  <p id="alert" role="alert" hidden></p>
+  <section id="library">
+    <div class="hero">
+      <svg class="art" viewBox="0 0 166 154" fill="none" aria-hidden="true">
+        <defs>
+          <pattern id="dots" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r=".9" fill="#5aaba4" opacity=".55"/></pattern>
+          <path id="tile" d="M26 62 Q20 58 27 54 L80 25 Q86 22 92 25 L145 54 Q152 58 146 62 L92 92 Q86 95 80 92Z"/>
+        </defs>
+        <path fill="url(#dots)" d="M0 0h166v154H0z"/>
+        <g stroke="#51aa9d" stroke-width="1.1"><path d="M6 90l57 32 83-46 17 10M10 45l20-12 105 59 26-15" stroke-dasharray="3 4"/>
+        <use href="#tile" y="39" fill="#11353d"/><use href="#tile" y="23" fill="#1c535a"/></g>
+        <path d="M23 58v9q0 3 5 6l52 29q6 3 12 0l53-30q4-2 4-5v-9" fill="#219889"/>
+        <use href="#tile" fill="#7cead1" stroke="#b1ffe8" stroke-width="1.5"/>
+        <path d="M66 47l22 12-22 13m22 0 17-10" stroke="#10313c" stroke-linecap="round" stroke-linejoin="round" stroke-width="6"/>
+        <path d="M23 22h10m-5-5v10m101 86h10m-5-5v10" stroke="#89ebce" stroke-width="1.5"/><path d="M132 23h7m-3.5-3.5v7M30 113h6m-3-3v6" stroke="#ffbc71" stroke-width="2"/>
+      </svg>
+      <span class="online">本机离线</span><h1>Python 工作区</h1><div class="version">Pyodide 0.27.7</div>
+      <div class="pair"><button id="create" data-i="plus">新建脚本</button><button id="import" data-i="import">导入文件</button></div>
+      <input type="file" id="file" accept=".py,text/x-python,text/plain" hidden>
+    </div>
+    <div class="line heading"><h2>任务库 <span id="count"></span></h2><button class="icon" id="search" aria-label="搜索任务" aria-expanded="false" aria-controls="filter" data-i="search"></button></div>
+    <input id="filter" type="search" placeholder="输入任务名称" aria-label="搜索任务" hidden>
+    <div id="tasks" class="list"></div>
+    <details id="templates" open><summary>示例模板 <span data-i="down"></span></summary>
+      <div class="pair"><button id="textSample" class="template"><span data-i="text"></span><b>文本统计</b><small>字符与行数</small></button>
+      <button id="jsonSample" class="template"><span data-i="braces"></span><b>JSON 格式化</b><small>缩进与排序</small></button></div>
+    </details>
+  </section>
+  <section id="editor" hidden>
+    <div class="line bar"><button id="cancel" class="icon" data-i="back" aria-label="取消编辑"></button><h1 id="editHeading">编辑任务</h1><button id="save" class="link">保存</button></div>
+    <label for="name">任务名称</label><input id="name" maxlength="80" placeholder="例：汇总数据">
+    <div class="console source"><div class="line"><label for="code" data-i="code">Python 源码</label><small id="size"></small></div>
+      <div class="buffer"><pre id="numbers" aria-hidden="true"></pre><textarea id="code" wrap="off" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="print('你好，工作台')"></textarea></div>
+      <div class="tools"><button id="indent" data-i="indent">缩进</button><button id="colon">:</button><button id="quotes">''</button><button id="brackets">( )</button></div>
+    </div>
+    <p class="hint" data-i="shield">仅在本机保存副本，不会改动原文件。请先检查导入的代码。</p>
+    <button id="remove" data-i="trash" class="danger">删除任务</button>
+  </section>
+  <section id="run" hidden>
+    <div class="line bar"><button id="back" data-i="back" class="icon" aria-label="返回"></button><h1>运行任务</h1><button id="edit" class="link" data-i="edit">编辑</button></div>
+    <div class="group identity"><span class="fileicon" data-i="file"></span><div><h2 id="title"></h2><small id="meta"></small></div></div>
+    <label for="args">运行参数 <small>选填</small></label><input id="args" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="argsNote" placeholder='例如：--name "小 明"'>
+    <p id="argsNote">含空格的值用引号包住，参数不会保存。</p>
+    <button id="start" data-i="play" class="primary">开始运行</button><button id="stop" data-i="stop" disabled hidden>停止运行</button>
+    <div class="console"><div class="line"><h2 data-i="term">终端</h2><span id="state" role="status">就绪</span></div>
+      <progress id="progress" aria-label="任务进度" max="100" hidden></progress><img alt="脚本生成的图片" id="image" hidden><pre id="out" tabindex="0">等待输出…</pre>
+      <div class="line footer"><small id="elapsed">尚未运行</small><button id="copy" data-i="copy" disabled>复制输出</button></div>
+    </div>
+  </section>
+  <section id="history" hidden><div class="line heading"><h1>运行记录</h1><button class="danger" id="clear" data-i="trash">清空</button></div>
+    <div id="records" class="list"></div>
+  </section>
+  <section id="prefs" hidden><h1 class="heading">设置</h1>
+    <h2>使用偏好</h2><article>
+      <label class="line" for="appearance"><span data-i="moon">界面主题</span><select id="appearance"><option value="auto">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label>
+      <label class="line" for="limit"><span data-i="clock">运行时限</span><select id="limit"><option value="30">30 秒</option><option value="120">2 分钟</option><option value="300">5 分钟</option></select></label>
+      <label class="line" for="remember"><span data-i="history">保留最近 30 条记录</span><input type="checkbox" id="remember" role="switch"></label>
+    </article>
+    <h2>本机环境</h2><article><strong data-i="term">Pyodide 0.27.7</strong><p>脚本在独立的临时目录中运行。可使用内置标准库，不支持联网、系统命令、交互输入或手机文件路径。</p><button id="sample" class="link" data-i="plus">添加入门示例</button></article>
+    <p class="hint" data-i="shield">记录不含参数和输出。卸载应用会清除本机脚本和记录。</p><p class="build">Script Workbench · 0.2.0</p>
+  </section>
+</main>
+<nav aria-label="主导航"><button data-i="grid" data-page="library">任务库</button><button data-i="history" data-page="history">运行记录</button><button data-i="settings" data-page="prefs">设置</button></nav>
+<dialog id="dialog" aria-labelledby="question"><p id="question"></p><form method="dialog" class="pair"><button value="no">取消</button><button value="yes" class="danger">确认</button></form></dialog>
+<script src="icons.js"></script><script src="ui.js"></script></body></html>
