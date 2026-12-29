@@ -7,12 +7,19 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.webkit.*;
 import java.io.*;
+import java.nio.charset.StandardCharsets;
 import java.util.Collections;
+import org.json.JSONObject;
+import org.json.JSONException;
 
 /** An offline, fixed-origin client. The interpreter has no Android JavaScript bridge. */
 public final class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
     private static final int PICK = 20;
+    private static final int SAVE = 21;
+    private static final String ORIGIN = "https://" + HOST;
+    private WebMessagePort exportPort;
+    private byte[] pendingWrite;
     private ValueCallback<Uri[]> picker;
     private WebView web;
 
@@ -34,6 +41,18 @@ public final class MainActivity extends Activity {
         settings.setAllowContentAccess(false);
         settings.setBlockNetworkLoads(true);
         web.setWebViewClient(new WebViewClient() {
+            @Override public void onPageFinished(WebView view, String url) {
+                if (!(ORIGIN + "/index.html").equals(url)) return;
+                if (exportPort != null) exportPort.close();
+                WebMessagePort[] ports = view.createWebMessageChannel();
+                exportPort = ports[0];
+                exportPort.setWebMessageCallback(new WebMessagePort.WebMessageCallback() {
+                    @Override public void onMessage(WebMessagePort port, WebMessage message) {
+                        if (port == exportPort) requestSave(message.getData());
+                    }
+                });
+                view.postWebMessage(new WebMessage("workbench-export", new WebMessagePort[]{ports[1]}), Uri.parse(ORIGIN));
+            }
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return true; }
             @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest request) {
                 Uri uri = request.getUrl();
@@ -62,11 +81,58 @@ public final class MainActivity extends Activity {
                 return true;
             }
         });
-        web.loadUrl("https://" + HOST + "/index.html");
+        web.loadUrl(ORIGIN + "/index.html");
+    }
+
+    // Only the top-level local page receives the port, never the Python worker.
+    // The user chooses a destination each time; scripts cannot specify a URI.
+    private void requestSave(String request) {
+        if (pendingWrite != null) return;
+        try {
+            JSONObject data = new JSONObject(request);
+            String name = data.getString("name");
+            boolean backup = name.endsWith(".json");
+            if ((!backup && !name.endsWith(".py")) || name.length() > 120 ||
+                    name.contains("/") || name.contains("\\")) {
+                finishSave("error"); return;
+            }
+            pendingWrite = data.getString("text").getBytes(StandardCharsets.UTF_8);
+            if (pendingWrite.length > (backup ? 16 * 1024 * 1024 : 524288)) {
+                finishSave("error"); return;
+            }
+            Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType(backup ? "application/json" : "text/x-python").putExtra(Intent.EXTRA_TITLE, name);
+            startActivityForResult(intent, SAVE);
+        } catch (JSONException | RuntimeException ex) { finishSave("error"); }
+    }
+
+    private void finishSave(String result) {
+        pendingWrite = null;
+        if (exportPort != null) exportPort.postMessage(new WebMessage(result));
+    }
+
+    private void writeDocument(Uri uri) {
+        final byte[] bytes = pendingWrite;
+        new Thread(() -> {
+            try (OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
+                if (out == null) throw new IOException();
+                out.write(bytes);
+            } catch (IOException | RuntimeException ex) {
+                runOnUiThread(() -> finishSave("error")); return;
+            }
+            runOnUiThread(() -> finishSave("saved"));
+        }, "document-export").start();
     }
 
     @Override protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code, result, data);
+        if (code == SAVE && pendingWrite != null) {
+            Uri target = result == RESULT_OK && data != null ? data.getData() : null;
+            if (target == null) finishSave("cancel");
+            else if (!"content".equals(target.getScheme())) finishSave("error");
+            else writeDocument(target);
+            return;
+        }
         if (code != PICK || picker == null) return;
         Uri uri = result == RESULT_OK && data != null ? data.getData() : null;
         picker.onReceiveValue(uri != null && "content".equals(uri.getScheme()) ? new Uri[]{uri} : null);
@@ -78,6 +144,7 @@ public final class MainActivity extends Activity {
         });
     }
     @Override protected void onDestroy() {
+        if (exportPort != null) { exportPort.close(); exportPort = null; }
         if (picker != null) picker.onReceiveValue(null);
         web.destroy();
         super.onDestroy();

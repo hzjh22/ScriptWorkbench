@@ -1,4 +1,4 @@
-# Script Workbench · Android 0.3.0（离线预览版）
+# Script Workbench · Android 0.4.0（离线测试版）
 
 这是独立的 Android 客户端，不需要 Windows 主机。支持 Android 8+，请使用支持 WebAssembly、Web Worker、crypto.randomUUID 的新版 Android System WebView。桌面端仍保留在仓库根目录。
 
@@ -13,6 +13,12 @@
 - 支持 `print('@swb:{"type":"progress","value":70}')`。将 PNG 写在运行时工作目录后输出 `@swb:{"type":"image","path":"result.png"}` 可预览图片（也可用 `qrcode`，上限 1 MiB）。运行结束后临时文件丢弃。
 - 不请求联网和广泛存储权限。只支持内置 Python 标准库的可用子集；不含桌面端的系统命令、第三方依赖管理、扫描表单、Windows 路径、Telegram 网络登录或跨设备同步。不是恶意代码隔离工具，只运行可信脚本。
 
+## 导出与恢复
+
+运行页的导出图标可另存单个 `.py`。设置 → 脚本备份可通过系统文件选择器导出 JSON（明文，请妥善保管）。卸载或更换签名前，请先确认备份文件已保存到独立目录。备份不含参数、运行记录、输出和应用设置。
+
+恢复前会预览合并结果。名称和内容都相同的脚本会跳过；同名不同内容的脚本另存为副本。恢复不会执行脚本，不会覆盖原有记录。备份最大 16 MiB，仍受本地存储配额限制。仅恢复可信文件。
+
 ## 构建与测试
 
 在本目录使用 JDK 17、Android SDK 35、Gradle 8.9 和 Node.js 22+：
@@ -24,6 +30,7 @@ gradle :app:assembleDebug
 # 可选：CHROME 为本地 Chromium 可执行文件的绝对路径
 CHROME=/path/to/chromium node tests/browser.cjs
 CHROME=/path/to/chromium node tests/layout.cjs
+CHROME=/path/to/chromium node tests/documents.cjs
 ```
 
 输出位于 `app/build/outputs/apk/debug/app-debug.apk`。调试签名只用于测试，公开发行时请自行配置正式签名。解释器来自 [Pyodide 0.27.7](https://github.com/pyodide/pyodide/tree/0.27.7)（MPL-2.0）及 [CPython](https://docs.python.org/3/license.html)，构建只复制锁定版本的预编译运行时，未修改上游源码。

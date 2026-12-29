@@ -128,6 +128,7 @@ function leave(fn) {
   else fn();
 }
 window.goBack=()=>{
+  if ($('preview').open) {$('preview').close();return true;}
   if ($('dialog').open) {$('dialog').close('no');return true;}
   if(page==='library') {
     if(!$('filter').value&&!pinnedOnly)return false;

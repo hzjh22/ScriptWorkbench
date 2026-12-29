@@ -99,6 +99,11 @@ nav .active .glyph {background:var(--tint); stroke-width:2.1}
 .bar h1 {font-size:1.1rem; text-align:center}
 .bar button:last-child {justify-self:end}
 .identity {gap:14px; margin-bottom:24px}
+#exportScript {margin-left:auto; color:var(--brand)}
+#notice {position:fixed; z-index:5; bottom:calc(var(--nav) + 20px + env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%); padding:12px 18px; background:var(--ink); color:var(--bg); border-radius:14px; width:max-content; max-width:90vw; pointer-events:none}
+#preview p {font-size:.9rem; color:var(--sub); margin:12px 0}
+#names {max-height:30vh; overflow:auto; padding-left:20px; overflow-wrap:anywhere}
+#preview {max-height:90vh; overflow:auto}
 .identity h2 {font-size:1.24rem; margin-bottom:2px}
 .identity .fileicon {width:50px; height:50px}
 label {font-weight:600; font-size:.94rem}

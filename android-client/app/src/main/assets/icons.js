@@ -1,6 +1,7 @@
 'use strict';
 // All paths use the same 24-unit grid. No remote assets or user-supplied markup.
 const paths = {
+  export:'M12 16V3m-5 5 5-5 5 5M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5',
   term:'M4 6l6 6-6 6m9 0h7', plus:'M12 5v14M5 12h14',
   import:'M12 3v12m-5-5 5 5 5-5M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5',
   moon:'M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z',

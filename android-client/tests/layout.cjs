@@ -35,7 +35,7 @@ const path=require('node:path');
   await page.fill('#code','a'.repeat(33000));assert.ok(await page.isHidden('#syntax'));
   await page.fill('#code','abc');await page.click('#indent');assert.equal(await page.inputValue('#code'),'abc    ');
  await page.click('#cancel');await page.click('button[value=no]');assert.equal(await page.inputValue('#code'),'abc    ');
- await page.click('#cancel');await page.click('button[value=yes]');assert.ok(await page.isVisible('#run'));await page.click('#back');
+  await page.click('#cancel');await page.click('button[value=yes]');await page.waitForSelector('#run');await page.click('#back');
  await page.click('#textSample');await page.click('#save');await page.click('#back');await page.locator('.pin').last().click();await page.click('#theme');await page.reload();
  assert.match(await page.locator('.row').first().textContent(),/你好/);await snap('dark');
   await page.click('#favorites');assert.equal(await page.locator('#tasks .row').count(),1);
